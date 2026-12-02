@@ -260,9 +260,10 @@ function ProjectDetailContent() {
 
   return (
     <div className="space-y-6">
-      {/* Top Breadcrumb & Header */}
-      <div className="flex flex-col gap-4 border-b border-[#E5E7EB] pb-5 lg:flex-row lg:items-start lg:justify-between">
-        <div className="space-y-2 min-w-0">
+      {/* Top Breadcrumb, Full-Width Title & Grouped Action Bar */}
+      <header className="space-y-4 border-b border-[#E5E7EB] pb-5">
+        {/* Tier 1: Breadcrumb + Metadata + Full-Width Title */}
+        <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500">
             <Link
               href="/"
@@ -272,21 +273,21 @@ function ProjectDetailContent() {
               Proyectos
             </Link>
             <span className="no-print text-zinc-300">/</span>
-            <span className="inline-flex items-center gap-1 rounded border border-[#E5E7EB] bg-[#FAFAFA] px-2 py-0.5 text-[11px] font-medium text-zinc-700">
+            <span className="inline-flex items-center gap-1 rounded border border-[#E5E7EB] bg-[#FAFAFA] px-2 py-0.5 text-[11px] font-medium text-zinc-700 whitespace-nowrap">
               <Building2 className="h-3 w-3 text-zinc-400" />
               {templateMeta?.shortTitle ?? project.templateType}
             </span>
-            <span className="inline-flex items-center gap-1 rounded border border-[#E5E7EB] bg-[#FAFAFA] px-2 py-0.5 text-[11px] font-medium text-zinc-600">
+            <span className="inline-flex items-center gap-1 rounded border border-[#E5E7EB] bg-[#FAFAFA] px-2 py-0.5 text-[11px] font-medium text-zinc-600 whitespace-nowrap">
               <Globe2 className="h-3 w-3 text-zinc-400" />
               {countryCfg.name} · {project.currency}
             </span>
-            <span className="inline-flex items-center gap-1 text-[11px] text-zinc-400">
+            <span className="inline-flex items-center gap-1 text-[11px] text-zinc-400 whitespace-nowrap">
               <Calendar className="h-3 w-3" />
               Inicio {project.startDate}
             </span>
             {evaluation.isAfterTax && (
-              <span className="inline-flex items-center rounded border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-[#2563EB]">
-                Después de Imp. ({project.taxRateReference}% · Loss Carryforward)
+              <span className="inline-flex items-center rounded border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-[#2563EB] whitespace-nowrap">
+                d/Imp. ({project.taxRateReference}% · Loss Carryforward)
               </span>
             )}
           </div>
@@ -301,125 +302,129 @@ function ProjectDetailContent() {
           )}
         </div>
 
-        {/* Action Toolbar */}
-        <div className="no-print flex flex-wrap items-center gap-1.5 shrink-0">
-          {/* Edit Project Drawer */}
-          <button
-            type="button"
-            onClick={() => setEditDrawerOpen(true)}
-            title="Editar nombre, tasas, benchmark y parámetros de deuda sin perder datos reales"
-            className="inline-flex items-center gap-1.5 rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-[#FAFAFA] transition-colors"
-          >
-            <Pencil className="h-3.5 w-3.5 text-zinc-500" />
-            Editar
-          </button>
+        {/* Tier 2: Full-Width Grouped Utility Toolbar */}
+        <div className="no-print flex flex-wrap items-center justify-between gap-2 pt-1">
+          {/* Model & Assumptions Group */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setEditDrawerOpen(true)}
+              title="Editar nombre, tasas, benchmark y parámetros de deuda sin perder datos reales"
+              className="inline-flex items-center gap-1.5 rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-[#FAFAFA] transition-colors"
+            >
+              <Pencil className="h-3.5 w-3.5 text-zinc-500" />
+              Editar
+            </button>
 
-          {/* Before / After Tax Toggle */}
-          <button
-            type="button"
-            onClick={handleToggleTax}
-            title="Activar simulación de impuesto a la renta con compensación de pérdidas acumuladas (loss carryforward)"
-            className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors ${
-              project.applyIncomeTax
-                ? "border-[#2563EB] bg-blue-50/60 text-[#2563EB]"
-                : "border-[#E5E7EB] bg-white text-zinc-700 hover:bg-[#FAFAFA]"
-            }`}
-          >
-            <Percent className="h-3.5 w-3.5" />
-            {project.applyIncomeTax
-              ? `d/Imp. (${project.taxRateReference}%)`
-              : "Pre-Tax"}
-          </button>
+            <button
+              type="button"
+              onClick={handleToggleTax}
+              title="Activar simulación de impuesto a la renta con compensación de pérdidas acumuladas (loss carryforward)"
+              className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                project.applyIncomeTax
+                  ? "border-[#2563EB] bg-blue-50/60 text-[#2563EB]"
+                  : "border-[#E5E7EB] bg-white text-zinc-700 hover:bg-[#FAFAFA]"
+              }`}
+            >
+              <Percent className="h-3.5 w-3.5" />
+              {project.applyIncomeTax
+                ? `d/Imp. (${project.taxRateReference}%)`
+                : "Pre-Tax"}
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setShowAssumptions((v) => !v)}
-            className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors ${
-              showAssumptions
-                ? "border-[#2563EB] bg-blue-50/40 text-[#2563EB]"
-                : "border-[#E5E7EB] bg-white text-zinc-700 hover:bg-[#FAFAFA]"
-            }`}
-          >
-            <SlidersHorizontal className="h-3.5 w-3.5" />
-            WACC ({project.discountRateAnnual}%)
-          </button>
+            <button
+              type="button"
+              onClick={() => setShowAssumptions((v) => !v)}
+              className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                showAssumptions
+                  ? "border-[#2563EB] bg-blue-50/40 text-[#2563EB]"
+                  : "border-[#E5E7EB] bg-white text-zinc-700 hover:bg-[#FAFAFA]"
+              }`}
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              WACC ({project.discountRateAnnual}%)
+            </button>
+          </div>
 
-          <button
-            type="button"
-            onClick={handleExportExcel}
-            title="Descargar libro Excel (.xlsx) multi-hoja (KPIs, Flujos, Equilibrio, Mix, Deuda y Socios)"
-            className="inline-flex items-center gap-1.5 rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-[#FAFAFA] transition-colors"
-          >
-            <FileSpreadsheet className="h-3.5 w-3.5 text-[#10B981]" />
-            Excel
-          </button>
+          {/* Export, Share & Portfolio Actions Group */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={handleExportExcel}
+              title="Descargar libro Excel (.xlsx) multi-hoja (KPIs, Flujos, Proyección Detallada, Equilibrio, Mix, Deuda y Socios)"
+              className="inline-flex items-center gap-1.5 rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-[#FAFAFA] transition-colors"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5 text-[#10B981]" />
+              Excel
+            </button>
 
-          <button
-            type="button"
-            onClick={handleShareLink}
-            title="Copiar enlace compartible en modo solo lectura"
-            className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors ${
-              shareCopied
-                ? "border-emerald-200 bg-emerald-50 text-[#10B981]"
-                : "border-[#E5E7EB] bg-white text-zinc-700 hover:bg-[#FAFAFA]"
-            }`}
-          >
-            {shareCopied ? (
-              <Check className="h-3.5 w-3.5" />
-            ) : (
-              <Share2 className="h-3.5 w-3.5 text-[#2563EB]" />
-            )}
-            {shareCopied ? "Enlace copiado" : "Compartir"}
-          </button>
+            <button
+              type="button"
+              onClick={handleShareLink}
+              title="Copiar enlace compartible en modo solo lectura"
+              className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                shareCopied
+                  ? "border-emerald-200 bg-emerald-50 text-[#10B981]"
+                  : "border-[#E5E7EB] bg-white text-zinc-700 hover:bg-[#FAFAFA]"
+              }`}
+            >
+              {shareCopied ? (
+                <Check className="h-3.5 w-3.5" />
+              ) : (
+                <Share2 className="h-3.5 w-3.5 text-[#2563EB]" />
+              )}
+              {shareCopied ? "Enlace copiado" : "Compartir"}
+            </button>
 
-          <button
-            type="button"
-            onClick={handleExportJson}
-            title="Exportar respaldo JSON de este proyecto"
-            className="inline-flex items-center gap-1.5 rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-[#FAFAFA] transition-colors"
-          >
-            <Download className="h-3.5 w-3.5 text-zinc-500" />
-            JSON
-          </button>
+            <button
+              type="button"
+              onClick={handleExportJson}
+              title="Exportar respaldo JSON de este proyecto"
+              className="inline-flex items-center gap-1.5 rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-[#FAFAFA] transition-colors"
+            >
+              <Download className="h-3.5 w-3.5 text-zinc-500" />
+              JSON
+            </button>
 
-          <button
-            type="button"
-            onClick={handlePrintReport}
-            title="Imprimir o guardar Reporte Ejecutivo en PDF"
-            className="inline-flex items-center gap-1.5 rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-[#FAFAFA] transition-colors"
-          >
-            <FileText className="h-3.5 w-3.5 text-zinc-500" />
-            PDF
-          </button>
+            <button
+              type="button"
+              onClick={handlePrintReport}
+              title="Imprimir o guardar Reporte Ejecutivo en PDF"
+              className="inline-flex items-center gap-1.5 rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-[#FAFAFA] transition-colors"
+            >
+              <FileText className="h-3.5 w-3.5 text-zinc-500" />
+              PDF
+            </button>
 
-          <button
-            type="button"
-            onClick={handleDuplicate}
-            title="Clonar proyecto para crear variante What-If"
-            className="inline-flex items-center gap-1.5 rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-[#FAFAFA] transition-colors"
-          >
-            <Copy className="h-3.5 w-3.5 text-zinc-500" />
-            Duplicar
-          </button>
+            <button
+              type="button"
+              onClick={handleDuplicate}
+              title="Clonar proyecto para crear variante What-If"
+              className="inline-flex items-center gap-1.5 rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-[#FAFAFA] transition-colors"
+            >
+              <Copy className="h-3.5 w-3.5 text-zinc-500" />
+              Duplicar
+            </button>
 
-          <Link
-            href="/comparador"
-            className="inline-flex items-center gap-1 rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-[#FAFAFA] transition-colors"
-          >
-            Comparar
-            <ArrowUpRight className="h-3.5 w-3.5 text-zinc-400" />
-          </Link>
+            <Link
+              href="/comparador"
+              className="inline-flex items-center gap-1 rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-[#FAFAFA] transition-colors"
+            >
+              Comparar
+              <ArrowUpRight className="h-3.5 w-3.5 text-zinc-400" />
+            </Link>
 
-          <button
-            type="button"
-            onClick={handleDelete}
-            title="Eliminar proyecto"
-            className="inline-flex items-center justify-center rounded-md border border-[#E5E7EB] bg-white p-1.5 text-zinc-400 hover:border-red-200 hover:bg-red-50 hover:text-[#EF4444] transition-colors"
-          >
-            <Trash2 className="h-4 w-4" />
-          </button>
+            <button
+              type="button"
+              onClick={handleDelete}
+              title="Eliminar proyecto"
+              className="inline-flex items-center justify-center rounded-md border border-[#E5E7EB] bg-white p-1.5 text-zinc-400 hover:border-red-200 hover:bg-red-50 hover:text-[#EF4444] transition-colors"
+            >
+              <Trash2 className="h-4 w-4" />
+            </button>
+          </div>
         </div>
-      </div>
+      </header>
 
       {/* Collapsible Live Sensitivity & Regional Tax Strip */}
       {showAssumptions && (
@@ -542,12 +547,9 @@ function ProjectDetailContent() {
       >
         {/* KPI 1: Capital Invertido (CAPEX) */}
         <div className="rounded-lg border border-[#E5E7EB] bg-white p-4 sm:p-5 flex flex-col justify-between">
-          <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-medium text-zinc-500 min-w-0">
-              <FinanceTerm
-                termKey="capex"
-                label="Capital Invertido (CAPEX)"
-              />
+              <FinanceTerm termKey="capex" label="CAPEX Ejecutado" />
             </span>
             <span
               className={`shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
@@ -564,9 +566,9 @@ function ProjectDetailContent() {
             <div className="text-xl font-semibold tracking-tight tabular-nums text-zinc-950">
               {formatCurrency(conv(evaluation.capexActual), activeCurrency)}
             </div>
-            <div className="mt-1 flex items-center justify-between text-xs text-zinc-500">
+            <div className="mt-1 flex items-center justify-between gap-2 text-xs text-zinc-500">
               <span>Presupuestado</span>
-              <span className="tabular-nums font-medium text-zinc-700">
+              <span className="tabular-nums font-medium text-zinc-700 whitespace-nowrap">
                 {formatCurrency(conv(evaluation.capexPlanned), activeCurrency)}
               </span>
             </div>
@@ -588,12 +590,9 @@ function ProjectDetailContent() {
 
         {/* KPI 2: Flujo Neto Acumulado a la Fecha */}
         <div className="rounded-lg border border-[#E5E7EB] bg-white p-4 sm:p-5 flex flex-col justify-between">
-          <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-medium text-zinc-500 min-w-0">
-              <FinanceTerm
-                termKey="fcf"
-                label="Flujo Neto Acum. (a la fecha)"
-              />
+              <FinanceTerm termKey="fcf" label="Flujo Acumulado" />
             </span>
             {evaluation.executedPeriodsCount > 0 && (
               <span
@@ -626,9 +625,9 @@ function ProjectDetailContent() {
                   )
                 : "Sin cierres"}
             </div>
-            <div className="mt-1 flex items-center justify-between text-xs text-zinc-500">
+            <div className="mt-1 flex items-center justify-between gap-2 text-xs text-zinc-500">
               <span>Proyectado a la fecha</span>
-              <span className="tabular-nums font-medium text-zinc-700">
+              <span className="tabular-nums font-medium text-zinc-700 whitespace-nowrap">
                 {formatCurrency(
                   conv(evaluation.toDatePlannedNet),
                   activeCurrency,
@@ -638,10 +637,10 @@ function ProjectDetailContent() {
             </div>
           </div>
 
-          <div className="mt-3 flex items-center justify-between border-t border-[#E5E7EB] pt-2.5 text-[11px]">
+          <div className="mt-3 flex items-center justify-between gap-2 border-t border-[#E5E7EB] pt-2.5 text-[11px]">
             <span className="text-zinc-500">Desviación neta</span>
             <span
-              className={`font-semibold tabular-nums ${
+              className={`font-semibold tabular-nums whitespace-nowrap ${
                 Math.abs(evaluation.toDateVariance) < 0.01
                   ? "text-zinc-500"
                   : toDateFavorable
@@ -658,15 +657,11 @@ function ProjectDetailContent() {
 
         {/* KPI 3: TIR (Original Baseline vs Updated Forecast) */}
         <div className="rounded-lg border border-[#E5E7EB] bg-white p-4 sm:p-5 flex flex-col justify-between">
-          <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-medium text-zinc-500 min-w-0">
               <FinanceTerm
                 termKey="tir"
-                label={
-                  evaluation.isAfterTax
-                    ? "TIR Anual (d/Imp.)"
-                    : "TIR Anual (Actualizada)"
-                }
+                label={evaluation.isAfterTax ? "TIR Anual (d/Imp.)" : "TIR Anual"}
               />
             </span>
             {irrDeltaBps !== null && (
@@ -699,37 +694,37 @@ function ProjectDetailContent() {
             >
               {formatPercent(evaluation.forecastIRRAnnual)}
             </div>
-            <div className="mt-1 flex items-center justify-between text-xs text-zinc-500">
-              <span>TIR Original (Baseline)</span>
-              <span className="tabular-nums font-medium text-zinc-700">
+            <div className="mt-1 flex items-center justify-between gap-2 text-xs text-zinc-500">
+              <span>TIR Original</span>
+              <span className="tabular-nums font-medium text-zinc-700 whitespace-nowrap">
                 {formatPercent(evaluation.baselineIRRAnnual)}
               </span>
             </div>
             {evaluation.forecastMIRRAnnual !== null && (
-              <div className="mt-0.5 flex items-center justify-between text-[11px] text-zinc-500">
+              <div className="mt-0.5 flex items-center justify-between gap-2 text-[11px] text-zinc-500">
                 <span className="inline-flex items-center gap-1">
                   <FinanceTerm termKey="tirm" label="TIRM" showIcon={false} />
                   {evaluation.hasMultipleSignChanges && (
-                    <span className="rounded bg-amber-100 px-1 py-0.2 text-[9px] font-semibold text-amber-800">
+                    <span className="rounded bg-amber-100 px-1 text-[9px] font-semibold text-amber-800">
                       Rec.
                     </span>
                   )}
                 </span>
-                <span className="tabular-nums font-medium text-zinc-700">
+                <span className="tabular-nums font-medium text-zinc-700 whitespace-nowrap">
                   {formatPercent(evaluation.forecastMIRRAnnual)}
                 </span>
               </div>
             )}
           </div>
 
-          <div className="mt-3 flex items-center justify-between border-t border-[#E5E7EB] pt-2.5 text-[11px]">
-            <span className="text-zinc-500">
+          <div className="mt-3 flex items-center justify-between gap-2 border-t border-[#E5E7EB] pt-2.5 text-[11px]">
+            <span className="text-zinc-500 whitespace-nowrap">
               Spread vs.{" "}
               <FinanceTerm termKey="wacc" label="WACC" showIcon={false} /> (
               {project.discountRateAnnual}%)
             </span>
             <span
-              className={`font-semibold tabular-nums ${
+              className={`font-semibold tabular-nums whitespace-nowrap ${
                 evaluation.forecastIRRAnnual !== null &&
                 evaluation.forecastIRRAnnual * 100 -
                   project.discountRateAnnual >=
@@ -756,15 +751,11 @@ function ProjectDetailContent() {
 
         {/* KPI 4: VAN (NPV) & Payback */}
         <div className="rounded-lg border border-[#E5E7EB] bg-white p-4 sm:p-5 flex flex-col justify-between">
-          <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-medium text-zinc-500 min-w-0">
               <FinanceTerm
                 termKey="van"
-                label={
-                  evaluation.isAfterTax
-                    ? "VAN Actualizado (d/Imp.)"
-                    : "VAN (NPV) Actualizado"
-                }
+                label={evaluation.isAfterTax ? "VAN (d/Imp.)" : "VAN Actualizado"}
               />
             </span>
             <span
@@ -788,9 +779,9 @@ function ProjectDetailContent() {
                 signed: true,
               })}
             </div>
-            <div className="mt-1 flex items-center justify-between text-xs text-zinc-500">
+            <div className="mt-1 flex items-center justify-between gap-2 text-xs text-zinc-500">
               <span>VAN Original</span>
-              <span className="tabular-nums font-medium text-zinc-700">
+              <span className="tabular-nums font-medium text-zinc-700 whitespace-nowrap">
                 {formatCurrency(conv(evaluation.baselineNPV), activeCurrency, {
                   signed: true,
                 })}
@@ -798,8 +789,8 @@ function ProjectDetailContent() {
             </div>
           </div>
 
-          <div className="mt-3 flex items-center justify-between border-t border-[#E5E7EB] pt-2.5 text-[11px]">
-            <span className="text-zinc-500">
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-1.5 border-t border-[#E5E7EB] pt-2.5 text-[11px]">
+            <span className="text-zinc-500 whitespace-nowrap">
               <FinanceTerm
                 termKey="payback-simple"
                 label="Payback"
@@ -810,12 +801,13 @@ function ProjectDetailContent() {
                 termKey="payback-descontado"
                 label="Desc."
                 showIcon={false}
+                align="right"
               />
             </span>
-            <span className="font-semibold tabular-nums text-zinc-800">
-              {formatMonths(evaluation.forecastSimplePayback)} ·{" "}
-              <span className="text-zinc-500 font-normal">
-                {formatMonths(evaluation.forecastDiscountedPayback)}
+            <span className="font-semibold tabular-nums text-zinc-800 whitespace-nowrap">
+              {formatMonths(evaluation.forecastSimplePayback)}{" "}
+              <span className="text-zinc-400 font-normal">
+                ({formatMonths(evaluation.forecastDiscountedPayback)})
               </span>
             </span>
           </div>
