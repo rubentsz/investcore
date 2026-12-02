@@ -24,6 +24,7 @@ import {
   formatPercent,
 } from "@/lib/currency";
 import { exportProjectComparisonCsv } from "@/lib/storage";
+import { parseFinancialInput } from "./NumericInput";
 
 interface ExecutionTableProps {
   project: InvestmentProject;
@@ -58,6 +59,7 @@ function InlineMoneyCell({
 }: InlineMoneyCellProps) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
+  const displayDecimals = displayCurrency === "PYG" ? 0 : 2;
 
   const displayVal =
     value !== null
@@ -84,13 +86,13 @@ function InlineMoneyCell({
 
   const commit = () => {
     setEditing(false);
-    const trimmed = draft.trim().replace(",", ".");
+    const trimmed = draft.trim();
     if (trimmed === "") {
       onCommit(allowNull ? null : 0);
       return;
     }
-    const parsed = Number(trimmed);
-    if (!Number.isFinite(parsed) || parsed < 0) {
+    const parsed = parseFinancialInput(trimmed, displayDecimals);
+    if (parsed === null || parsed < 0) {
       return;
     }
     const nativeAmount = convertAmount(
@@ -109,12 +111,13 @@ function InlineMoneyCell({
   if (editing) {
     return (
       <input
-        type="number"
-        step={displayCurrency === "PYG" ? "100000" : "10"}
-        min="0"
+        type="text"
+        inputMode="decimal"
+        autoComplete="off"
         autoFocus
         aria-label={ariaLabel}
         value={draft}
+        onFocus={(e) => e.currentTarget.select()}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={commit}
         onKeyDown={(e) => {

@@ -26,9 +26,11 @@ import {
 import { useInvestCore } from "@/context/InvestCoreContext";
 import { evaluateConsolidatedTreasury } from "@/lib/finance-engine";
 import {
+  convertAmount,
   formatAxisCurrency,
   formatCurrency,
 } from "@/lib/currency";
+import { NumericInput } from "@/components/NumericInput";
 
 const emptySubscribe = () => () => {};
 
@@ -46,9 +48,15 @@ export default function TreasuryPage() {
   );
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [initialCash, setInitialCash] = useState<number>(350_000);
+  const [initialCashUsd, setInitialCashUsd] = useState<number>(350_000);
 
   const commonCurrency = displayMode === "ORIGINAL" ? "USD" : displayMode;
+  const initialCash = convertAmount(
+    initialCashUsd,
+    "USD",
+    commonCurrency,
+    exchangeRates
+  );
 
   const effectiveSelectedIds = useMemo(() => {
     if (selectedIds.length === 0) {
@@ -204,15 +212,17 @@ export default function TreasuryPage() {
             <Wallet className="h-3.5 w-3.5 text-zinc-400" />
             Caja Inicial ({commonCurrency}):
           </span>
-          <input
-            type="number"
-            min="0"
-            step={commonCurrency === "PYG" ? "50000000" : "10000"}
+          <NumericInput
             value={initialCash}
-            onChange={(e) =>
-              setInitialCash(Math.max(0, parseFloat(e.target.value) || 0))
+            currency={commonCurrency}
+            min={0}
+            ariaLabel={`Caja inicial en ${commonCurrency}`}
+            onChange={(val) =>
+              setInitialCashUsd(
+                convertAmount(val, commonCurrency, "USD", exchangeRates)
+              )
             }
-            className="w-40 rounded-md border border-[#E5E7EB] bg-white px-3 py-1.5 text-right text-xs font-semibold tabular-nums text-zinc-950 focus:border-[#2563EB] focus:outline-none"
+            className="w-44 rounded-md border border-[#E5E7EB] bg-white px-3 py-1.5 text-right text-xs font-semibold text-zinc-950 focus:border-[#2563EB] focus:outline-none"
           />
         </label>
       </div>

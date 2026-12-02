@@ -21,6 +21,7 @@ import {
 import type { CurrencyCode, DisplayCurrencyMode } from "@/types/investcore";
 import { useInvestCore } from "@/context/InvestCoreContext";
 import { CURRENCIES } from "@/lib/currency";
+import { NumericInput } from "./NumericInput";
 
 interface NavItem {
   href: string;
@@ -366,18 +367,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                             {CURRENCIES[code].symbol}
                           </span>
                         </span>
-                        <input
-                          type="number"
-                          step={code === "PYG" || code === "ARS" ? "10" : "0.01"}
-                          min="0.0001"
+                        <NumericInput
                           value={exchangeRates[code]}
-                          onChange={(e) => {
-                            const val = parseFloat(e.target.value);
-                            if (Number.isFinite(val) && val > 0) {
-                              updateExchangeRate(code, val);
-                            }
+                          decimals={code === "PYG" || code === "ARS" ? 0 : 4}
+                          min={0.0001}
+                          onChange={(val) => {
+                            if (val > 0) updateExchangeRate(code, val);
                           }}
-                          className="w-28 rounded-md border border-[#E5E7EB] bg-[#FAFAFA] px-2 py-1 text-right text-xs tabular-nums text-zinc-900 focus:border-[#2563EB] focus:bg-white focus:outline-none"
+                          ariaLabel={`Tipo de cambio ${code}`}
+                          className="w-28 rounded-md border border-[#E5E7EB] bg-[#FAFAFA] px-2 py-1 text-right text-xs text-zinc-900 focus:border-[#2563EB] focus:bg-white focus:outline-none"
                         />
                       </label>
                     ))}

@@ -44,6 +44,7 @@ import {
 } from "@/lib/finance-engine";
 import { FinanceTerm } from "@/components/FinanceTerm";
 import { ProductMixEditor } from "@/components/ProductMixEditor";
+import { NumericInput } from "@/components/NumericInput";
 
 const TEMPLATE_ICONS: Record<
   ProjectTemplateType,
@@ -68,6 +69,35 @@ function getDefaultName(templateType: ProjectTemplateType): string {
   }
 }
 
+function normalizeProductMixTo100(items: ProductMixItem[]): ProductMixItem[] {
+  if (items.length === 0) return items;
+  const total = items.reduce((s, it) => s + Math.max(0, it.salesSharePercent), 0);
+  if (Math.abs(total - 100) < 0.05) return items;
+  if (total <= 0) {
+    const equal = Math.round((100 / items.length) * 10) / 10;
+    return items.map((it, idx) => ({
+      ...it,
+      salesSharePercent:
+        idx === items.length - 1
+          ? Math.round((100 - equal * (items.length - 1)) * 10) / 10
+          : equal,
+    }));
+  }
+  let running = 0;
+  return items.map((it, idx) => {
+    if (idx === items.length - 1) {
+      return {
+        ...it,
+        salesSharePercent: Math.max(0, Math.round((100 - running) * 10) / 10),
+      };
+    }
+    const scaled =
+      Math.round(((Math.max(0, it.salesSharePercent) / total) * 100) * 10) / 10;
+    running += scaled;
+    return { ...it, salesSharePercent: scaled };
+  });
+}
+
 export default function NewProjectPage() {
   const router = useRouter();
   const { addProject } = useInvestCore();
@@ -90,6 +120,7 @@ export default function NewProjectPage() {
   const [params, setParams] = useState<AnyTemplateParams>(() =>
     getDefaultTemplateParams("real_estate_dev", "PYG")
   );
+  const [formError, setFormError] = useState<string | null>(null);
 
   const countryCfg = COUNTRIES[country];
 
@@ -109,6 +140,7 @@ export default function NewProjectPage() {
   };
 
   const handleTemplateSelect = (nextType: ProjectTemplateType) => {
+    setFormError(null);
     setTemplateType(nextType);
     setDiscountRateAnnual(getRecommendedDiscountRate(country, nextType));
     setParams(buildSyncedDefaults(nextType, currency, inflationRateAnnual));
@@ -116,6 +148,7 @@ export default function NewProjectPage() {
   };
 
   const handleCountryChange = (nextCountry: CountryCode) => {
+    setFormError(null);
     const cfg = COUNTRIES[nextCountry];
     setCountry(nextCountry);
     setCurrency(cfg.defaultCurrency);
@@ -133,6 +166,7 @@ export default function NewProjectPage() {
   };
 
   const handleCurrencyChange = (nextCurrency: CurrencyCode) => {
+    setFormError(null);
     setCurrency(nextCurrency);
     setParams(
       buildSyncedDefaults(templateType, nextCurrency, inflationRateAnnual)
@@ -143,6 +177,7 @@ export default function NewProjectPage() {
     key: string,
     value: number | string | ProductMixItem[]
   ) => {
+    setFormError(null);
     setParams((prev) => {
       const next = { ...prev, [key]: value };
       if (key === "productMix" && Array.isArray(value)) {
@@ -186,12 +221,70 @@ export default function NewProjectPage() {
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError(null);
+
+    if (!name.trim()) {
+      setFormError("Ingresa un nombre para el proyecto antes de continuar.");
+      return;
+    }
+
+    if (!startDate || !/^\d{4}-\d{2}$/.test(startDate)) {
+      setFormError("Selecciona un mes de inicio válido (Año-Mes).");
+      return;
+    }
+
+    let finalParams: AnyTemplateParams = params;
+
+    if (templateType === "real_estate_dev") {
+      const p = params as RealEstateDevParams;
+      if (p.sellableAreaM2 <= 0) {
+        setFormError("La superficie vendible (m²) debe ser mayor a 0.");
+        return;
+      }
+      if (p.durationMonths < 3) {
+        setFormError("La duración de obra debe ser de al menos 3 meses.");
+        return;
+      }
+    } else if (templateType === "rental_property") {
+      const p = params as RentalPropertyParams;
+      if (p.horizonMonths < 3) {
+        setFormError("El horizonte de evaluación debe ser de al menos 3 meses.");
+        return;
+      }
+    } else if (templateType === "operating_business") {
+      const p = params as OperatingBusinessParams;
+      if (p.horizonMonths < 3) {
+        setFormError("El horizonte de evaluación debe ser de al menos 3 meses.");
+        return;
+      }
+      // Smart non-blocking normalization of Product Mix to 100%
+      const normalizedMix = normalizeProductMixTo100(p.productMix);
+      const summary = calculateProductMixSummary(normalizedMix);
+      finalParams = {
+        ...p,
+        productMix: normalizedMix,
+        variableCostPercent: summary.weightedVariableCostPercent,
+      };
+    } else if (templateType === "financial_investment") {
+      const p = params as FinancialInvestmentParams;
+      if (p.horizonMonths < 3) {
+        setFormError("El plazo de inversión debe ser de al menos 3 meses.");
+        return;
+      }
+      if (p.initialCapital <= 0 && p.monthlyContribution <= 0) {
+        setFormError(
+          "Ingresa un capital inicial o un aporte mensual mayor a 0."
+        );
+        return;
+      }
+    }
+
     const id = `proj-${Date.now().toString(36)}-${Math.random()
       .toString(36)
       .slice(2, 6)}`;
     const finalProject = createProjectFromTemplate({
       id,
-      name: name.trim() || getDefaultName(templateType),
+      name: name.trim(),
       description,
       templateType,
       country,
@@ -199,7 +292,7 @@ export default function NewProjectPage() {
       startDate,
       discountRateAnnual,
       inflationRateAnnual,
-      params,
+      params: finalParams,
       timestamp: new Date().toISOString(),
     });
     addProject(finalProject);
@@ -293,11 +386,19 @@ export default function NewProjectPage() {
 
       {/* Main Split: Form (Left) + Real-Time Quantitative Preview (Right) */}
       <form
+        noValidate
         onSubmit={handleCreate}
         className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start"
       >
         {/* Left Form Column */}
         <div className="space-y-6 lg:col-span-7">
+          {formError && (
+            <div className="flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50/60 px-4 py-3 text-xs text-[#EF4444]">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span className="font-medium">{formError}</span>
+            </div>
+          )}
+
           {/* Step 2: General & Regional Settings */}
           <div className="rounded-lg border border-[#E5E7EB] bg-white p-5 space-y-4">
             <div className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
@@ -311,9 +412,11 @@ export default function NewProjectPage() {
                 </span>
                 <input
                   type="text"
-                  required
                   value={name}
-                  onChange={(e) => setName(e.target.value)}
+                  onChange={(e) => {
+                    setFormError(null);
+                    setName(e.target.value);
+                  }}
                   placeholder="Ej. Edificio Aurora — Asunción"
                   className="w-full rounded-md border border-[#E5E7EB] bg-white px-3 py-2 text-sm text-zinc-950 focus:border-[#2563EB] focus:outline-none"
                 />
@@ -389,16 +492,14 @@ export default function NewProjectPage() {
                     label="Tasa de Descuento Anual (%)"
                   />
                 </span>
-                <input
-                  type="number"
-                  step="0.25"
-                  min="0"
-                  max="100"
+                <NumericInput
                   value={discountRateAnnual}
-                  onChange={(e) =>
-                    setDiscountRateAnnual(parseFloat(e.target.value) || 0)
-                  }
-                  className="w-full rounded-md border border-[#E5E7EB] bg-white px-3 py-2 text-xs tabular-nums text-zinc-900 focus:border-[#2563EB] focus:outline-none"
+                  decimals={2}
+                  min={0}
+                  max={100}
+                  ariaLabel="Tasa de descuento anual"
+                  onChange={setDiscountRateAnnual}
+                  className="w-full rounded-md border border-[#E5E7EB] bg-white px-3 py-2 text-xs text-zinc-900 focus:border-[#2563EB] focus:outline-none"
                 />
               </label>
             </div>
@@ -477,7 +578,6 @@ export default function NewProjectPage() {
               </span>
             </div>
 
-            {/* Diagnostic notice when VAN < 0 solely because WACC > TIR */}
             {showHurdleRateNotice && (
               <div className="flex items-start gap-2 rounded-md border border-red-200/80 bg-red-50/50 p-3 text-[11px] leading-relaxed text-zinc-700">
                 <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#EF4444]" />
@@ -723,32 +823,39 @@ export default function NewProjectPage() {
 
 /* ==================== Template Parameter Fieldsets ==================== */
 
-function NumberInput({
+function FieldInput({
   label,
   value,
   onChange,
-  step = "any",
+  currency,
+  decimals,
   min = 0,
+  max,
   suffix,
 }: {
   label: React.ReactNode;
   value: number;
   onChange: (val: number) => void;
-  step?: string | number;
+  currency?: CurrencyCode;
+  decimals?: number;
   min?: number;
+  max?: number;
   suffix?: string;
 }) {
   return (
     <label className="block space-y-1">
       <span className="text-xs font-medium text-zinc-700">{label}</span>
       <div className="relative">
-        <input
-          type="number"
-          step={step}
+        <NumericInput
+          value={value}
+          onChange={onChange}
+          currency={currency}
+          decimals={decimals}
           min={min}
-          value={Number.isFinite(value) ? value : 0}
-          onChange={(e) => onChange(parseFloat(e.target.value) || 0)}
-          className="w-full rounded-md border border-[#E5E7EB] bg-white px-3 py-2 text-xs tabular-nums text-zinc-950 focus:border-[#2563EB] focus:outline-none"
+          max={max}
+          className={`w-full rounded-md border border-[#E5E7EB] bg-white px-3 py-2 text-xs text-zinc-950 focus:border-[#2563EB] focus:outline-none ${
+            suffix ? "pr-14" : ""
+          }`}
         />
         {suffix && (
           <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] text-zinc-400">
@@ -771,37 +878,39 @@ function RealEstateDevFields({
 }) {
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-      <NumberInput
+      <FieldInput
         label={`Costo de Terreno (${currency})`}
         value={params.landCost}
+        currency={currency}
         onChange={(v) => onChange("landCost", v)}
-        step={currency === "PYG" ? 10000000 : 1000}
       />
-      <NumberInput
+      <FieldInput
         label={`Costo de Construcción / m² (${currency})`}
         value={params.constructionCostPerM2}
+        currency={currency}
         onChange={(v) => onChange("constructionCostPerM2", v)}
-        step={currency === "PYG" ? 50000 : 10}
       />
-      <NumberInput
+      <FieldInput
         label="Superficie Vendible (m²)"
         value={params.sellableAreaM2}
+        decimals={0}
+        min={1}
         onChange={(v) => onChange("sellableAreaM2", v)}
-        step={10}
         suffix="m²"
       />
-      <NumberInput
+      <FieldInput
         label={`Precio de Venta / m² (${currency})`}
         value={params.salePricePerM2}
+        currency={currency}
         onChange={(v) => onChange("salePricePerM2", v)}
-        step={currency === "PYG" ? 50000 : 10}
       />
-      <NumberInput
+      <FieldInput
         label="Duración de Obra (meses)"
         value={params.durationMonths}
-        onChange={(v) => onChange("durationMonths", v)}
+        decimals={0}
         min={3}
-        step={1}
+        max={60}
+        onChange={(v) => onChange("durationMonths", v)}
         suffix="meses"
       />
       <label className="block space-y-1">
@@ -820,7 +929,7 @@ function RealEstateDevFields({
           <option value="acelerada">Acelerada inicial</option>
         </select>
       </label>
-      <NumberInput
+      <FieldInput
         label={
           <FinanceTerm
             termKey="tasa-absorcion"
@@ -828,15 +937,17 @@ function RealEstateDevFields({
           />
         }
         value={params.presalePercent}
-        onChange={(v) => onChange("presalePercent", Math.min(100, v))}
-        step={1}
+        decimals={2}
+        max={100}
+        onChange={(v) => onChange("presalePercent", v)}
         suffix="%"
       />
-      <NumberInput
+      <FieldInput
         label="Gastos Comerciales y Comisiones (%)"
         value={params.commercialExpensePercent}
+        decimals={2}
+        max={50}
         onChange={(v) => onChange("commercialExpensePercent", v)}
-        step={0.5}
         suffix="%"
       />
     </div>
@@ -854,32 +965,33 @@ function RentalPropertyFields({
 }) {
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-      <NumberInput
+      <FieldInput
         label={`Precio de Adquisición (${currency})`}
         value={params.acquisitionPrice}
+        currency={currency}
         onChange={(v) => onChange("acquisitionPrice", v)}
-        step={currency === "PYG" ? 10000000 : 1000}
       />
-      <NumberInput
+      <FieldInput
         label={`Gastos de Escritura y Reforma (${currency})`}
         value={params.closingAndRenovation}
+        currency={currency}
         onChange={(v) => onChange("closingAndRenovation", v)}
-        step={currency === "PYG" ? 5000000 : 500}
       />
-      <NumberInput
+      <FieldInput
         label={`Alquiler Mensual Estimado (${currency})`}
         value={params.monthlyRent}
+        currency={currency}
         onChange={(v) => onChange("monthlyRent", v)}
-        step={currency === "PYG" ? 100000 : 50}
       />
-      <NumberInput
+      <FieldInput
         label="Vacancia Anual Estimada (%)"
         value={params.annualVacancyPercent}
-        onChange={(v) => onChange("annualVacancyPercent", Math.min(90, v))}
-        step={0.5}
+        decimals={2}
+        max={90}
+        onChange={(v) => onChange("annualVacancyPercent", v)}
         suffix="%"
       />
-      <NumberInput
+      <FieldInput
         label={
           <FinanceTerm
             termKey="opex"
@@ -887,44 +999,49 @@ function RentalPropertyFields({
           />
         }
         value={params.monthlyOpex}
+        currency={currency}
         onChange={(v) => onChange("monthlyOpex", v)}
-        step={currency === "PYG" ? 100000 : 25}
       />
-      <NumberInput
+      <FieldInput
         label={<FinanceTerm termKey="ltv" label="Financiamiento / Deuda (%)" />}
         value={params.financedPercent}
-        onChange={(v) => onChange("financedPercent", Math.min(90, v))}
-        step={5}
+        decimals={2}
+        max={90}
+        onChange={(v) => onChange("financedPercent", v)}
         suffix="%"
       />
-      <NumberInput
+      <FieldInput
         label="Tasa Anual del Préstamo (%)"
         value={params.annualLoanRate}
+        decimals={2}
+        max={60}
         onChange={(v) => onChange("annualLoanRate", v)}
-        step={0.25}
         suffix="%"
       />
-      <NumberInput
+      <FieldInput
         label="Plazo del Préstamo (meses)"
         value={params.loanTermMonths}
-        onChange={(v) => onChange("loanTermMonths", Math.max(12, v))}
+        decimals={0}
         min={12}
-        step={12}
+        max={360}
+        onChange={(v) => onChange("loanTermMonths", v)}
         suffix="meses"
       />
-      <NumberInput
+      <FieldInput
         label="Horizonte de Evaluación (meses)"
         value={params.horizonMonths}
+        decimals={0}
+        min={3}
+        max={120}
         onChange={(v) => onChange("horizonMonths", v)}
-        min={6}
-        step={6}
         suffix="meses"
       />
-      <NumberInput
+      <FieldInput
         label="Apreciación / Ajuste Anual (%)"
         value={params.annualAppreciationPercent}
+        decimals={2}
+        max={50}
         onChange={(v) => onChange("annualAppreciationPercent", v)}
-        step={0.25}
         suffix="%"
       />
       <label className="block space-y-1 sm:col-span-2">
@@ -936,7 +1053,9 @@ function RentalPropertyFields({
           onChange={(e) => onChange("includeExitSale", Number(e.target.value))}
           className="w-full rounded-md border border-[#E5E7EB] bg-white px-3 py-2 text-xs text-zinc-900 focus:border-[#2563EB] focus:outline-none"
         >
-          <option value={1}>Sí, incluir valor de salida neto de deuda en Mes N</option>
+          <option value={1}>
+            Sí, incluir valor de salida neto de deuda en Mes N
+          </option>
           <option value={0}>No, evaluar solo flujos de alquiler</option>
         </select>
       </label>
@@ -956,7 +1075,7 @@ function OperatingBusinessFields({
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <NumberInput
+        <FieldInput
           label={
             <FinanceTerm
               termKey="capex"
@@ -964,29 +1083,30 @@ function OperatingBusinessFields({
             />
           }
           value={params.initialCapex}
+          currency={currency}
           onChange={(v) => onChange("initialCapex", v)}
-          step={currency === "PYG" ? 5000000 : 1000}
         />
-        <NumberInput
+        <FieldInput
           label={`Capital de Trabajo Inicial (${currency})`}
           value={params.workingCapital}
+          currency={currency}
           onChange={(v) => onChange("workingCapital", v)}
-          step={currency === "PYG" ? 2000000 : 500}
         />
-        <NumberInput
+        <FieldInput
           label={`Ingresos Mensuales Iniciales (${currency})`}
           value={params.initialMonthlyRevenue}
+          currency={currency}
           onChange={(v) => onChange("initialMonthlyRevenue", v)}
-          step={currency === "PYG" ? 1000000 : 500}
         />
-        <NumberInput
+        <FieldInput
           label="Crecimiento Mensual Proyectado (%)"
           value={params.monthlyGrowthPercent}
+          decimals={2}
+          max={100}
           onChange={(v) => onChange("monthlyGrowthPercent", v)}
-          step={0.5}
           suffix="% / mes"
         />
-        <NumberInput
+        <FieldInput
           label={
             <FinanceTerm
               termKey="opex"
@@ -994,15 +1114,16 @@ function OperatingBusinessFields({
             />
           }
           value={params.fixedMonthlyOpex}
+          currency={currency}
           onChange={(v) => onChange("fixedMonthlyOpex", v)}
-          step={currency === "PYG" ? 500000 : 100}
         />
-        <NumberInput
+        <FieldInput
           label="Horizonte de Evaluación (meses)"
           value={params.horizonMonths}
+          decimals={0}
+          min={3}
+          max={60}
           onChange={(v) => onChange("horizonMonths", v)}
-          min={6}
-          step={6}
           suffix="meses"
         />
       </div>
@@ -1029,38 +1150,41 @@ function FinancialInvestmentFields({
 }) {
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-      <NumberInput
+      <FieldInput
         label={`Capital Inicial (${currency})`}
         value={params.initialCapital}
+        currency={currency}
         onChange={(v) => onChange("initialCapital", v)}
-        step={currency === "PYG" ? 5000000 : 1000}
       />
-      <NumberInput
+      <FieldInput
         label={`Aportes Periódicos Mensuales (${currency})`}
         value={params.monthlyContribution}
+        currency={currency}
         onChange={(v) => onChange("monthlyContribution", v)}
-        step={currency === "PYG" ? 500000 : 100}
       />
-      <NumberInput
+      <FieldInput
         label="Tasa de Rendimiento Anual Esperada — TEA (%)"
         value={params.expectedAnnualTeaPercent}
+        decimals={2}
+        max={200}
         onChange={(v) => onChange("expectedAnnualTeaPercent", v)}
-        step={0.25}
         suffix="% anual"
       />
-      <NumberInput
+      <FieldInput
         label="Inflación Anual Estimada (%)"
         value={params.expectedInflationPercent}
+        decimals={2}
+        max={200}
         onChange={(v) => onChange("expectedInflationPercent", v)}
-        step={0.2}
         suffix="% anual"
       />
-      <NumberInput
+      <FieldInput
         label="Plazo / Horizonte (meses)"
         value={params.horizonMonths}
+        decimals={0}
+        min={3}
+        max={120}
         onChange={(v) => onChange("horizonMonths", v)}
-        min={6}
-        step={6}
         suffix="meses"
       />
       <label className="block space-y-1">

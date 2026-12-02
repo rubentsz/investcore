@@ -16,6 +16,7 @@ import {
 } from "@/lib/finance-engine";
 import { formatCurrency } from "@/lib/currency";
 import { FinanceTerm } from "./FinanceTerm";
+import { NumericInput } from "./NumericInput";
 
 interface ProductMixEditorProps {
   items: ProductMixItem[];
@@ -210,21 +211,16 @@ export function ProductMixEditor({
 
                   <td className="px-3 py-2 text-right">
                     <div className="inline-flex items-center justify-end gap-1">
-                      <input
-                        type="number"
-                        step="1"
-                        min="0"
-                        max="100"
+                      <NumericInput
                         value={item.salesSharePercent}
-                        onChange={(e) =>
-                          updateItem(item.id, {
-                            salesSharePercent: Math.max(
-                              0,
-                              parseFloat(e.target.value) || 0
-                            ),
-                          })
+                        decimals={2}
+                        min={0}
+                        max={100}
+                        ariaLabel={`Porcentaje ventas ${item.name}`}
+                        onChange={(val) =>
+                          updateItem(item.id, { salesSharePercent: val })
                         }
-                        className="w-20 rounded border border-[#E5E7EB] bg-[#FAFAFA] px-2 py-1 text-right text-xs tabular-nums text-zinc-900 focus:border-[#2563EB] focus:bg-white focus:outline-none"
+                        className="w-20 rounded border border-[#E5E7EB] bg-[#FAFAFA] px-2 py-1 text-right text-xs text-zinc-900 focus:border-[#2563EB] focus:bg-white focus:outline-none"
                       />
                       <span className="text-[11px] text-zinc-400">%</span>
                     </div>
@@ -232,21 +228,16 @@ export function ProductMixEditor({
 
                   <td className="px-3 py-2 text-right">
                     <div className="inline-flex items-center justify-end gap-1">
-                      <input
-                        type="number"
-                        step="0.5"
-                        min="1"
-                        max="99"
+                      <NumericInput
                         value={item.grossMarginPercent}
-                        onChange={(e) =>
-                          updateItem(item.id, {
-                            grossMarginPercent: Math.min(
-                              99,
-                              Math.max(0, parseFloat(e.target.value) || 0)
-                            ),
-                          })
+                        decimals={2}
+                        min={1}
+                        max={99}
+                        ariaLabel={`Margen bruto ${item.name}`}
+                        onChange={(val) =>
+                          updateItem(item.id, { grossMarginPercent: val })
                         }
-                        className="w-20 rounded border border-[#E5E7EB] bg-[#FAFAFA] px-2 py-1 text-right text-xs tabular-nums text-zinc-900 focus:border-[#2563EB] focus:bg-white focus:outline-none"
+                        className="w-20 rounded border border-[#E5E7EB] bg-[#FAFAFA] px-2 py-1 text-right text-xs text-zinc-900 focus:border-[#2563EB] focus:bg-white focus:outline-none"
                       />
                       <span className="text-[11px] text-zinc-400">%</span>
                     </div>

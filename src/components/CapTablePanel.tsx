@@ -26,6 +26,7 @@ import {
   formatPercent,
 } from "@/lib/currency";
 import { FinanceTerm } from "./FinanceTerm";
+import { NumericInput } from "./NumericInput";
 
 interface CapTablePanelProps {
   project: InvestmentProject;
@@ -232,22 +233,19 @@ export function CapTablePanel({
               <span className="block text-[11px] font-medium text-zinc-600">
                 Retorno Preferente (Hurdle Anual %)
               </span>
-              <input
-                type="number"
-                step="0.5"
-                min="0"
-                max="50"
+              <NumericInput
                 value={config.preferredReturnAnnual}
-                onChange={(e) =>
+                decimals={2}
+                min={0}
+                max={50}
+                ariaLabel="Retorno preferente anual"
+                onChange={(val) =>
                   onChangeCapTable({
                     ...config,
-                    preferredReturnAnnual: Math.max(
-                      0,
-                      parseFloat(e.target.value) || 0
-                    ),
+                    preferredReturnAnnual: val,
                   })
                 }
-                className="w-28 rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1 text-right text-xs tabular-nums text-zinc-900 focus:border-[#2563EB] focus:outline-none"
+                className="w-28 rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1 text-right text-xs text-zinc-900 focus:border-[#2563EB] focus:outline-none"
               />
             </label>
 
@@ -255,22 +253,19 @@ export function CapTablePanel({
               <span className="block text-[11px] font-medium text-zinc-600">
                 Promote / Carry al GP (%)
               </span>
-              <input
-                type="number"
-                step="1"
-                min="0"
-                max="60"
+              <NumericInput
                 value={config.gpPromotePercent}
-                onChange={(e) =>
+                decimals={2}
+                min={0}
+                max={60}
+                ariaLabel="Promote GP"
+                onChange={(val) =>
                   onChangeCapTable({
                     ...config,
-                    gpPromotePercent: Math.min(
-                      60,
-                      Math.max(0, parseFloat(e.target.value) || 0)
-                    ),
+                    gpPromotePercent: val,
                   })
                 }
-                className="w-28 rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1 text-right text-xs tabular-nums text-zinc-900 focus:border-[#2563EB] focus:outline-none"
+                className="w-28 rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1 text-right text-xs text-zinc-900 focus:border-[#2563EB] focus:outline-none"
               />
             </label>
           </div>
@@ -348,21 +343,16 @@ export function CapTablePanel({
 
                   <td className="px-3 py-2 text-right whitespace-nowrap">
                     <div className="inline-flex items-center gap-1">
-                      <input
-                        type="number"
-                        step="1"
-                        min="0"
-                        max="100"
+                      <NumericInput
                         value={pt.capitalSharePercent}
-                        onChange={(e) =>
-                          updatePartner(pt.id, {
-                            capitalSharePercent: Math.max(
-                              0,
-                              parseFloat(e.target.value) || 0
-                            ),
-                          })
+                        decimals={2}
+                        min={0}
+                        max={100}
+                        ariaLabel={`Participación ${pt.name}`}
+                        onChange={(val) =>
+                          updatePartner(pt.id, { capitalSharePercent: val })
                         }
-                        className="w-16 rounded border border-[#E5E7EB] bg-[#FAFAFA] px-2 py-1 text-right text-xs tabular-nums text-zinc-900 focus:border-[#2563EB] focus:bg-white focus:outline-none"
+                        className="w-16 rounded border border-[#E5E7EB] bg-[#FAFAFA] px-2 py-1 text-right text-xs text-zinc-900 focus:border-[#2563EB] focus:bg-white focus:outline-none"
                       />
                       <span className="text-[11px] text-zinc-400">%</span>
                     </div>

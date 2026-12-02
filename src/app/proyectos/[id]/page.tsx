@@ -43,6 +43,7 @@ import { MonteCarloPanel } from "@/components/MonteCarloPanel";
 import { ProductMixEditor } from "@/components/ProductMixEditor";
 import { CapTablePanel } from "@/components/CapTablePanel";
 import { DebtAmortizationPanel } from "@/components/DebtAmortizationPanel";
+import { NumericInput } from "@/components/NumericInput";
 
 type ProjectDetailTab = "execution" | "scenarios" | "structure";
 
@@ -328,22 +329,19 @@ function ProjectDetailContent() {
                   label="Tasa de Descuento Anual (%)"
                 />
               </span>
-              <input
-                type="number"
-                step="0.25"
-                min="0"
-                max="100"
+              <NumericInput
                 value={project.discountRateAnnual}
-                onChange={(e) => {
-                  const val = parseFloat(e.target.value);
-                  if (Number.isFinite(val) && val >= 0) {
-                    updateProject(project.id, (p) => ({
-                      ...p,
-                      discountRateAnnual: val,
-                    }));
-                  }
-                }}
-                className="w-full rounded-md border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs tabular-nums text-zinc-900 focus:border-[#2563EB] focus:outline-none"
+                decimals={2}
+                min={0}
+                max={100}
+                ariaLabel="Tasa de descuento anual"
+                onChange={(val) =>
+                  updateProject(project.id, (p) => ({
+                    ...p,
+                    discountRateAnnual: val,
+                  }))
+                }
+                className="w-full rounded-md border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs text-zinc-900 focus:border-[#2563EB] focus:outline-none"
               />
             </label>
 
@@ -351,22 +349,19 @@ function ProjectDetailContent() {
               <span className="text-[11px] font-medium text-zinc-600">
                 Inflación Anual Estimada (%)
               </span>
-              <input
-                type="number"
-                step="0.1"
-                min="0"
-                max="200"
+              <NumericInput
                 value={project.inflationRateAnnual ?? 0}
-                onChange={(e) => {
-                  const val = parseFloat(e.target.value);
-                  if (Number.isFinite(val) && val >= 0) {
-                    updateProject(project.id, (p) => ({
-                      ...p,
-                      inflationRateAnnual: val,
-                    }));
-                  }
-                }}
-                className="w-full rounded-md border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs tabular-nums text-zinc-900 focus:border-[#2563EB] focus:outline-none"
+                decimals={2}
+                min={0}
+                max={200}
+                ariaLabel="Inflación anual estimada"
+                onChange={(val) =>
+                  updateProject(project.id, (p) => ({
+                    ...p,
+                    inflationRateAnnual: val,
+                  }))
+                }
+                className="w-full rounded-md border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs text-zinc-900 focus:border-[#2563EB] focus:outline-none"
               />
             </label>
 
@@ -374,22 +369,19 @@ function ProjectDetailContent() {
               <span className="text-[11px] font-medium text-zinc-600">
                 Impuesto a la Renta Aplicable (%)
               </span>
-              <input
-                type="number"
-                step="0.5"
-                min="0"
-                max="60"
+              <NumericInput
                 value={project.taxRateReference}
-                onChange={(e) => {
-                  const val = parseFloat(e.target.value);
-                  if (Number.isFinite(val) && val >= 0) {
-                    updateProject(project.id, (p) => ({
-                      ...p,
-                      taxRateReference: val,
-                    }));
-                  }
-                }}
-                className="w-full rounded-md border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs tabular-nums text-zinc-900 focus:border-[#2563EB] focus:outline-none"
+                decimals={2}
+                min={0}
+                max={60}
+                ariaLabel="Impuesto a la renta aplicable"
+                onChange={(val) =>
+                  updateProject(project.id, (p) => ({
+                    ...p,
+                    taxRateReference: val,
+                  }))
+                }
+                className="w-full rounded-md border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs text-zinc-900 focus:border-[#2563EB] focus:outline-none"
               />
               <p className="text-[10px] text-zinc-400">
                 {countryCfg.incomeTaxNote}
