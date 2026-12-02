@@ -434,3 +434,38 @@ export interface GlossaryTerm {
   interpretationRule: string;
   example: string;
 }
+
+export interface FinancialStatementPeriodRow {
+  key: string;
+  label: string;
+  shortLabel: string;
+  periodStart: number;
+  periodEnd: number;
+  revenue: number;
+  variableCosts: number;
+  grossMargin: number;
+  grossMarginPct: number | null;
+  fixedOpex: number;
+  ebitda: number;
+  ebitdaMarginPct: number | null;
+  depreciation: number;
+  ebit: number;
+  debtInterest: number;
+  incomeTax: number;
+  netIncome: number;
+  capex: number;
+  debtPrincipal: number;
+  freeCashFlowProject: number; // Unlevered FCF (sin deuda)
+  freeCashFlowEquity: number; // Levered FCFE (neto inversor)
+  cumulativeCashFlow: number;
+  dscr: number | null;
+  hasActuals: boolean;
+}
+
+export interface DetailedFinancialProjection {
+  monthlyRows: FinancialStatementPeriodRow[];
+  annualRows: FinancialStatementPeriodRow[];
+  totals: FinancialStatementPeriodRow;
+  hasDebt: boolean;
+  hasVariableCosts: boolean;
+}

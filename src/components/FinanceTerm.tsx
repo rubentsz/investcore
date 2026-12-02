@@ -10,6 +10,7 @@ interface FinanceTermProps {
   label?: string;
   className?: string;
   showIcon?: boolean;
+  align?: "left" | "right";
 }
 
 export function FinanceTerm({
@@ -17,6 +18,7 @@ export function FinanceTerm({
   label,
   className = "",
   showIcon = true,
+  align = "left",
 }: FinanceTermProps) {
   const entry = GLOSSARY_MAP[termKey];
   const [open, setOpen] = useState(false);
@@ -82,7 +84,7 @@ export function FinanceTerm({
   return (
     <span
       ref={containerRef}
-      className={`relative inline-flex items-center gap-1 ${className}`}
+      className={`relative inline-flex items-center gap-1 max-w-full ${className}`}
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
     >
@@ -102,7 +104,9 @@ export function FinanceTerm({
       {open && (
         <span
           role="tooltip"
-          className="absolute left-0 top-full z-50 mt-2 w-80 max-w-[85vw] rounded-lg border border-[#E5E7EB] bg-white p-3.5 shadow-[0_10px_30px_-10px_rgba(9,9,11,0.14)] text-left font-normal normal-case tracking-normal"
+          className={`absolute ${
+            align === "right" ? "right-0" : "left-0"
+          } top-full z-50 mt-2 w-80 max-w-[85vw] rounded-lg border border-[#E5E7EB] bg-white p-3.5 shadow-[0_10px_30px_-10px_rgba(9,9,11,0.14)] text-left font-normal normal-case tracking-normal whitespace-normal`}
           onClick={(e) => e.stopPropagation()}
         >
           <span className="flex items-start justify-between gap-2">

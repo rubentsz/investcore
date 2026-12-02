@@ -6,7 +6,9 @@ import type {
   CurrencyCode,
   DebtAmortizationRow,
   DebtAmortizationSummary,
+  DetailedFinancialProjection,
   ExchangeRates,
+  FinancialStatementPeriodRow,
   FourLevelBreakEven,
   FourLevelBreakEvenPoint,
   ImpactLever,
@@ -2223,5 +2225,261 @@ export function evaluateConsolidatedTreasury(
     totalSurplusDistributions,
     endingTreasuryBalance: treasuryBalance,
     months,
+  };
+}
+
+/**
+ * Generates an institutional Detailed Financial Projection (P&L + Cash Flow Statement)
+ * broken down both monthly (Mes 0..N) and aggregated annually (Año 0, Año 1..N) plus Totals.
+ * Reconciles 100% with evaluation.periods[].effectiveForecastNet & forecastCumulative.
+ */
+export function calculateDetailedFinancialProjection(
+  project: InvestmentProject,
+  evaluation?: ProjectEvaluation
+): DetailedFinancialProjection {
+  const ev = evaluation ?? evaluateProject(project);
+  const horizonMonths = Math.max(1, ev.periods.length - 1);
+
+  const debtAmount = project.debtAmount ?? 0;
+  const loanRate =
+    project.loanRateAnnual ?? Number(project.templateParams.annualLoanRate ?? 7.5);
+  const loanTerm =
+    project.loanTermMonths ?? Number(project.templateParams.loanTermMonths ?? 180);
+  const loanGrace =
+    project.loanGraceMonths ?? Number(project.templateParams.loanGraceMonths ?? 0);
+
+  const debtSchedule =
+    debtAmount > 0
+      ? calculateDebtAmortization(
+          debtAmount,
+          loanRate,
+          loanTerm,
+          horizonMonths,
+          loanGrace
+        )
+      : null;
+
+  // Determine variable cost ratio (0..1)
+  let variableCostRatio = 0;
+  if (project.productMix && project.productMix.length > 0) {
+    variableCostRatio =
+      calculateProductMixSummary(project.productMix).weightedVariableCostPercent /
+      100;
+  } else if (project.templateType === "short_term_rental") {
+    variableCostRatio =
+      Math.max(0, Math.min(90, Number(project.templateParams.platformFeePercent ?? 18))) /
+      100;
+  } else if (
+    project.variableMarginRatio !== undefined &&
+    project.variableMarginRatio > 0 &&
+    project.variableMarginRatio < 1
+  ) {
+    variableCostRatio = 1 - project.variableMarginRatio;
+  } else if (project.templateType === "real_estate_dev") {
+    variableCostRatio =
+      Math.max(
+        0,
+        Math.min(50, Number(project.templateParams.commercialExpensePercent ?? 4))
+      ) / 100;
+  }
+
+  // Straight-line depreciation reference for operating & real estate assets (10y = 120m)
+  const monthlyDepreciationRef =
+    project.templateType === "operating_business" ||
+    project.templateType === "rental_property" ||
+    project.templateType === "short_term_rental"
+      ? ev.capexPlanned / 120
+      : 0;
+
+  let hasVariableCosts = false;
+
+  const monthlyRows: FinancialStatementPeriodRow[] = ev.periods.map((p) => {
+    const rawIn = p.actualInflow ?? p.plannedInflow;
+    const rawOut = p.actualOutflow ?? p.plannedOutflow;
+    const isInitial = p.periodIndex === 0;
+    const debtRow =
+      !isInitial && debtSchedule ? debtSchedule.rows[p.periodIndex - 1] : undefined;
+
+    const debtInterest = debtRow?.interest ?? 0;
+    const debtPrincipal = debtRow?.principal ?? 0;
+    const debtService = debtInterest + debtPrincipal;
+    const incomeTax = p.estimatedTax;
+
+    if (isInitial) {
+      const capex = rawOut;
+      const revenue = rawIn;
+      const fcfe = p.effectiveForecastNet;
+      // Unlevered FCF adds back borrowed capital at Mes 0 (negative total asset cost)
+      const fcfProject = fcfe - debtAmount;
+      return {
+        key: `m${p.periodIndex}`,
+        label: p.label,
+        shortLabel: "Mes 0",
+        periodStart: 0,
+        periodEnd: 0,
+        revenue,
+        variableCosts: 0,
+        grossMargin: revenue,
+        grossMarginPct: revenue > EPSILON ? 100 : null,
+        fixedOpex: 0,
+        ebitda: revenue,
+        ebitdaMarginPct: revenue > EPSILON ? 100 : null,
+        depreciation: 0,
+        ebit: revenue,
+        debtInterest: 0,
+        incomeTax,
+        netIncome: revenue - incomeTax,
+        capex,
+        debtPrincipal: 0,
+        freeCashFlowProject: fcfProject,
+        freeCashFlowEquity: fcfe,
+        cumulativeCashFlow: p.forecastCumulative,
+        dscr: null,
+        hasActuals: p.hasActuals,
+      };
+    }
+
+    const capex = p.isCapex ? Math.max(0, rawOut - debtService) : 0;
+    const operatingOutflow = p.isCapex
+      ? 0
+      : Math.max(0, rawOut - debtService);
+
+    const estimatedVarCost = Math.min(
+      operatingOutflow,
+      Math.max(0, rawIn * variableCostRatio)
+    );
+    if (estimatedVarCost > EPSILON) hasVariableCosts = true;
+
+    const fixedOpex = Math.max(0, operatingOutflow - estimatedVarCost);
+    const grossMargin = rawIn - estimatedVarCost;
+    const ebitda = grossMargin - fixedOpex;
+    const depreciation = monthlyDepreciationRef;
+    const ebit = ebitda - depreciation;
+    const netIncome = ebit - debtInterest - incomeTax;
+    const fcfe = p.effectiveForecastNet;
+    const fcfProject = fcfe + debtService;
+    const dscr = debtService > EPSILON ? ebitda / debtService : null;
+
+    return {
+      key: `m${p.periodIndex}`,
+      label: p.label,
+      shortLabel: `M${p.periodIndex}`,
+      periodStart: p.periodIndex,
+      periodEnd: p.periodIndex,
+      revenue: rawIn,
+      variableCosts: estimatedVarCost,
+      grossMargin,
+      grossMarginPct: rawIn > EPSILON ? (grossMargin / rawIn) * 100 : null,
+      fixedOpex,
+      ebitda,
+      ebitdaMarginPct: rawIn > EPSILON ? (ebitda / rawIn) * 100 : null,
+      depreciation,
+      ebit,
+      debtInterest,
+      incomeTax,
+      netIncome,
+      capex,
+      debtPrincipal,
+      freeCashFlowProject: fcfProject,
+      freeCashFlowEquity: fcfe,
+      cumulativeCashFlow: p.forecastCumulative,
+      dscr,
+      hasActuals: p.hasActuals,
+    };
+  });
+
+  const aggregateRows = (
+    rows: FinancialStatementPeriodRow[],
+    key: string,
+    label: string,
+    shortLabel: string
+  ): FinancialStatementPeriodRow => {
+    const sum = (fn: (r: FinancialStatementPeriodRow) => number) =>
+      rows.reduce((acc, r) => acc + fn(r), 0);
+
+    const revenue = sum((r) => r.revenue);
+    const variableCosts = sum((r) => r.variableCosts);
+    const grossMargin = revenue - variableCosts;
+    const fixedOpex = sum((r) => r.fixedOpex);
+    const ebitda = grossMargin - fixedOpex;
+    const depreciation = sum((r) => r.depreciation);
+    const ebit = ebitda - depreciation;
+    const debtInterest = sum((r) => r.debtInterest);
+    const incomeTax = sum((r) => r.incomeTax);
+    const netIncome = ebit - debtInterest - incomeTax;
+    const capex = sum((r) => r.capex);
+    const debtPrincipal = sum((r) => r.debtPrincipal);
+    const freeCashFlowProject = sum((r) => r.freeCashFlowProject);
+    const freeCashFlowEquity = sum((r) => r.freeCashFlowEquity);
+    const cumulativeCashFlow =
+      rows.length > 0 ? rows[rows.length - 1].cumulativeCashFlow : 0;
+    const totalDebtService = debtInterest + debtPrincipal;
+    const dscr = totalDebtService > EPSILON ? ebitda / totalDebtService : null;
+
+    return {
+      key,
+      label,
+      shortLabel,
+      periodStart: rows[0]?.periodStart ?? 0,
+      periodEnd: rows[rows.length - 1]?.periodEnd ?? 0,
+      revenue,
+      variableCosts,
+      grossMargin,
+      grossMarginPct: revenue > EPSILON ? (grossMargin / revenue) * 100 : null,
+      fixedOpex,
+      ebitda,
+      ebitdaMarginPct: revenue > EPSILON ? (ebitda / revenue) * 100 : null,
+      depreciation,
+      ebit,
+      debtInterest,
+      incomeTax,
+      netIncome,
+      capex,
+      debtPrincipal,
+      freeCashFlowProject,
+      freeCashFlowEquity,
+      cumulativeCashFlow,
+      dscr,
+      hasActuals: rows.some((r) => r.hasActuals),
+    };
+  };
+
+  // Build Annual rows: Año 0 (Mes 0) + Año 1 (M1..M12), Año 2 (M13..M24), ...
+  const annualRows: FinancialStatementPeriodRow[] = [];
+  if (monthlyRows.length > 0) {
+    annualRows.push(
+      aggregateRows([monthlyRows[0]], "y0", "Año 0 (Inicial)", "Año 0")
+    );
+  }
+  const operatingMonths = monthlyRows.slice(1);
+  const totalYears = Math.ceil(operatingMonths.length / 12);
+  for (let y = 0; y < totalYears; y++) {
+    const slice = operatingMonths.slice(y * 12, (y + 1) * 12);
+    if (slice.length === 0) continue;
+    const mStart = slice[0].periodStart;
+    const mEnd = slice[slice.length - 1].periodEnd;
+    annualRows.push(
+      aggregateRows(
+        slice,
+        `y${y + 1}`,
+        `Año ${y + 1} (M${mStart}–M${mEnd})`,
+        `Año ${y + 1}`
+      )
+    );
+  }
+
+  const totals = aggregateRows(
+    monthlyRows,
+    "total",
+    "Total Horizonte",
+    "Total"
+  );
+
+  return {
+    monthlyRows,
+    annualRows,
+    totals,
+    hasDebt: debtAmount > 0,
+    hasVariableCosts,
   };
 }

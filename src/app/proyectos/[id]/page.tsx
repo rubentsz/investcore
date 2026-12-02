@@ -21,6 +21,7 @@ import {
   Scale,
   Share2,
   SlidersHorizontal,
+  Table2,
   TableProperties,
   Trash2,
   TrendingDown,
@@ -49,6 +50,7 @@ import {
 import { FinanceTerm } from "@/components/FinanceTerm";
 import { ProjectCharts } from "@/components/ProjectCharts";
 import { ExecutionTable } from "@/components/ExecutionTable";
+import { DetailedProjectionTable } from "@/components/DetailedProjectionTable";
 import { ScenarioAnalysisPanel } from "@/components/ScenarioAnalysisPanel";
 import { MonteCarloPanel } from "@/components/MonteCarloPanel";
 import { ProductMixEditor } from "@/components/ProductMixEditor";
@@ -60,7 +62,12 @@ import { ExecutiveSummaryPanel } from "@/components/ExecutiveSummaryPanel";
 import { EditProjectDrawer } from "@/components/EditProjectDrawer";
 import { NumericInput } from "@/components/NumericInput";
 
-type ProjectDetailTab = "execution" | "diagnostics" | "scenarios" | "structure";
+type ProjectDetailTab =
+  | "execution"
+  | "projection"
+  | "diagnostics"
+  | "scenarios"
+  | "structure";
 
 function ProjectDetailContent() {
   const params = useParams<{ id: string }>();
@@ -535,15 +542,15 @@ function ProjectDetailContent() {
       >
         {/* KPI 1: Capital Invertido (CAPEX) */}
         <div className="rounded-lg border border-[#E5E7EB] bg-white p-4 sm:p-5 flex flex-col justify-between">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-zinc-500">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <span className="text-xs font-medium text-zinc-500 min-w-0">
               <FinanceTerm
                 termKey="capex"
                 label="Capital Invertido (CAPEX)"
               />
             </span>
             <span
-              className={`rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
+              className={`shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
                 capexOverrun
                   ? "bg-red-50 text-[#EF4444]"
                   : "bg-zinc-100 text-zinc-700"
@@ -581,8 +588,8 @@ function ProjectDetailContent() {
 
         {/* KPI 2: Flujo Neto Acumulado a la Fecha */}
         <div className="rounded-lg border border-[#E5E7EB] bg-white p-4 sm:p-5 flex flex-col justify-between">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-zinc-500">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <span className="text-xs font-medium text-zinc-500 min-w-0">
               <FinanceTerm
                 termKey="fcf"
                 label="Flujo Neto Acum. (a la fecha)"
@@ -590,7 +597,7 @@ function ProjectDetailContent() {
             </span>
             {evaluation.executedPeriodsCount > 0 && (
               <span
-                className={`inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
+                className={`shrink-0 whitespace-nowrap inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
                   toDateFavorable
                     ? "bg-emerald-50 text-[#10B981]"
                     : "bg-red-50 text-[#EF4444]"
@@ -651,8 +658,8 @@ function ProjectDetailContent() {
 
         {/* KPI 3: TIR (Original Baseline vs Updated Forecast) */}
         <div className="rounded-lg border border-[#E5E7EB] bg-white p-4 sm:p-5 flex flex-col justify-between">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-zinc-500">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <span className="text-xs font-medium text-zinc-500 min-w-0">
               <FinanceTerm
                 termKey="tir"
                 label={
@@ -664,7 +671,7 @@ function ProjectDetailContent() {
             </span>
             {irrDeltaBps !== null && (
               <span
-                className={`rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
+                className={`shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
                   Math.abs(irrDeltaBps) < 0.05
                     ? "bg-zinc-100 text-zinc-600"
                     : irrFavorable
@@ -749,8 +756,8 @@ function ProjectDetailContent() {
 
         {/* KPI 4: VAN (NPV) & Payback */}
         <div className="rounded-lg border border-[#E5E7EB] bg-white p-4 sm:p-5 flex flex-col justify-between">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-zinc-500">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <span className="text-xs font-medium text-zinc-500 min-w-0">
               <FinanceTerm
                 termKey="van"
                 label={
@@ -761,7 +768,7 @@ function ProjectDetailContent() {
               />
             </span>
             <span
-              className={`rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
+              className={`shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
                 npvFavorable
                   ? "bg-emerald-50 text-[#10B981]"
                   : "bg-red-50 text-[#EF4444]"
@@ -1020,6 +1027,11 @@ function ProjectDetailContent() {
               icon: TableProperties,
             },
             {
+              id: "projection",
+              label: "Proyección Detallada",
+              icon: Table2,
+            },
+            {
               id: "diagnostics",
               label: "Equilibrio y Flujos (Sankey)",
               icon: Scale,
@@ -1091,6 +1103,18 @@ function ProjectDetailContent() {
               togglePeriodStatus(project.id, periodId)
             }
             onAddPeriod={() => addPeriodToProject(project.id)}
+          />
+        </div>
+      )}
+
+      {/* Tab 2: Detailed Financial Projection (P&L + Cash Flow Matrix) */}
+      {activeTab === "projection" && (
+        <div className="space-y-6">
+          <DetailedProjectionTable
+            project={project}
+            evaluation={evaluation}
+            displayCurrency={activeCurrency}
+            exchangeRates={exchangeRates}
           />
         </div>
       )}

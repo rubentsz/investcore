@@ -90,12 +90,12 @@ export function ScenarioAnalysisPanel({
               className={`rounded-lg border bg-white p-5 flex flex-col justify-between ${borderClass}`}
             >
               <div>
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-sm font-semibold text-zinc-950">
                     {sc.label}
                   </h3>
                   <span
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap ${
                       sc.key === "pessimistic"
                         ? "bg-red-50 text-[#EF4444]"
                         : sc.key === "optimistic"

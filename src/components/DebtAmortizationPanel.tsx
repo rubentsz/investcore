@@ -231,6 +231,7 @@ export function DebtAmortizationPanel({
                 />
                 <XAxis
                   dataKey="mes"
+                  minTickGap={24}
                   tick={{ fontSize: 11, fill: "#71717A" }}
                   axisLine={{ stroke: "#E5E7EB" }}
                   tickLine={false}
@@ -242,7 +243,7 @@ export function DebtAmortizationPanel({
                   tick={{ fontSize: 11, fill: "#71717A" }}
                   axisLine={false}
                   tickLine={false}
-                  width={62}
+                  width={72}
                 />
                 <Tooltip
                   formatter={(v) =>

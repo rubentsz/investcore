@@ -444,7 +444,7 @@ export default function TreasuryPage() {
           <table className="w-full border-collapse text-left text-xs">
             <thead className="sticky top-0 z-10 bg-[#FAFAFA] border-b border-[#E5E7EB] text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
               <tr>
-                <th className="sticky left-0 z-20 bg-[#FAFAFA] px-4 py-2.5 whitespace-nowrap">
+                <th className="sticky left-0 z-20 border-r border-[#E5E7EB] bg-[#FAFAFA] px-4 py-2.5 whitespace-nowrap">
                   Mes Calendario
                 </th>
                 {includedProjects.map((p) => (
@@ -470,11 +470,15 @@ export default function TreasuryPage() {
                   key={row.monthKey}
                   className={
                     row.isShortfall
-                      ? "bg-red-50/40 hover:bg-red-50/70"
+                      ? "bg-[#FEF2F2] hover:bg-red-100/60"
                       : "bg-white hover:bg-[#FAFAFA]"
                   }
                 >
-                  <td className="sticky left-0 z-10 bg-inherit px-4 py-2 font-medium text-zinc-900 whitespace-nowrap">
+                  <td
+                    className={`sticky left-0 z-10 border-r border-[#E5E7EB] px-4 py-2 font-medium text-zinc-900 whitespace-nowrap ${
+                      row.isShortfall ? "bg-[#FEF2F2]" : "bg-white"
+                    }`}
+                  >
                     <div className="flex items-center gap-2">
                       <span>{row.label}</span>
                       {row.isShortfall ? (

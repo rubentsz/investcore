@@ -140,7 +140,7 @@ export function ProjectCharts({
         {/* Chart 1: Monthly Net Cashflow (Planned vs Real) */}
         {(viewMode === "split" || viewMode === "monthly") && (
           <div className="bg-white p-4 sm:p-5">
-            <div className="mb-3 flex items-center justify-between">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-medium text-zinc-700">
                 Flujo Neto Mensual (Proyectado vs. Real)
               </span>
@@ -155,7 +155,7 @@ export function ProjectCharts({
                 <ResponsiveContainer width="100%" height="100%">
                   <ComposedChart
                     data={data}
-                    margin={{ top: 8, right: 12, left: 4, bottom: 0 }}
+                    margin={{ top: 8, right: 12, left: 6, bottom: 4 }}
                   >
                     <CartesianGrid
                       strokeDasharray="3 3"
@@ -164,6 +164,7 @@ export function ProjectCharts({
                     />
                     <XAxis
                       dataKey="shortLabel"
+                      minTickGap={24}
                       tick={{ fontSize: 11, fill: "#71717A" }}
                       axisLine={{ stroke: "#E5E7EB" }}
                       tickLine={false}
@@ -175,7 +176,7 @@ export function ProjectCharts({
                       tick={{ fontSize: 11, fill: "#71717A" }}
                       axisLine={false}
                       tickLine={false}
-                      width={64}
+                      width={72}
                     />
                     <Tooltip
                       formatter={formatTooltipValue}
@@ -227,7 +228,7 @@ export function ProjectCharts({
               <span className="text-xs font-medium text-zinc-700">
                 Curva de Flujo Acumulado (Cruce de Payback en 0)
               </span>
-              <span className="inline-flex items-center gap-2 text-[11px] tabular-nums text-zinc-500">
+              <span className="inline-flex flex-wrap items-center gap-2 text-[11px] tabular-nums text-zinc-500">
                 <span>
                   Plan:{" "}
                   <strong className="font-medium text-zinc-800">
@@ -249,7 +250,7 @@ export function ProjectCharts({
                 <ResponsiveContainer width="100%" height="100%">
                   <ComposedChart
                     data={data}
-                    margin={{ top: 8, right: 12, left: 4, bottom: 0 }}
+                    margin={{ top: 8, right: 12, left: 6, bottom: 4 }}
                   >
                     <CartesianGrid
                       strokeDasharray="3 3"
@@ -258,6 +259,7 @@ export function ProjectCharts({
                     />
                     <XAxis
                       dataKey="shortLabel"
+                      minTickGap={24}
                       tick={{ fontSize: 11, fill: "#71717A" }}
                       axisLine={{ stroke: "#E5E7EB" }}
                       tickLine={false}
@@ -269,7 +271,7 @@ export function ProjectCharts({
                       tick={{ fontSize: 11, fill: "#71717A" }}
                       axisLine={false}
                       tickLine={false}
-                      width={64}
+                      width={72}
                     />
                     <Tooltip
                       formatter={formatTooltipValue}
@@ -295,13 +297,6 @@ export function ProjectCharts({
                       stroke="#10B981"
                       strokeDasharray="4 4"
                       strokeWidth={1.5}
-                      label={{
-                        value: "Payback (0)",
-                        position: "insideTopRight",
-                        fill: "#10B981",
-                        fontSize: 10,
-                        fontWeight: 600,
-                      }}
                     />
                     <Line
                       type="monotone"

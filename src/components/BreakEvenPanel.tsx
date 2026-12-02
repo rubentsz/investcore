@@ -35,6 +35,46 @@ interface BreakEvenPanelProps {
 
 const emptySubscribe = () => () => {};
 
+interface ResolvedMarker {
+  id: string;
+  code: string;
+  shortName: string;
+  label: string;
+  description: string;
+  value: number;
+  safety: number | null;
+  color: string;
+  rawPct: number;
+  displayPct: number;
+}
+
+/**
+ * Resolves horizontal collisions between N1..N4 marker labels on the thermometer
+ * so closely spaced thresholds never overlap visually.
+ */
+function resolveHorizontalMarkers(
+  items: Omit<ResolvedMarker, "displayPct">[]
+): ResolvedMarker[] {
+  const MIN_SEP = 9.5;
+  const sorted = items
+    .map((it) => ({ ...it, displayPct: Math.max(4, Math.min(96, it.rawPct)) }))
+    .toSorted((a, b) => a.rawPct - b.rawPct);
+
+  for (let i = 1; i < sorted.length; i++) {
+    if (sorted[i].displayPct < sorted[i - 1].displayPct + MIN_SEP) {
+      sorted[i].displayPct = sorted[i - 1].displayPct + MIN_SEP;
+    }
+  }
+  for (let i = sorted.length - 1; i >= 0; i--) {
+    if (i === sorted.length - 1) {
+      if (sorted[i].displayPct > 96) sorted[i].displayPct = 96;
+    } else if (sorted[i].displayPct > sorted[i + 1].displayPct - MIN_SEP) {
+      sorted[i].displayPct = Math.max(4, sorted[i + 1].displayPct - MIN_SEP);
+    }
+  }
+  return sorted;
+}
+
 export function BreakEvenPanel({
   project,
   evaluation,
@@ -58,6 +98,8 @@ export function BreakEvenPanel({
   const rows = [
     {
       id: "operativo",
+      code: "N1",
+      shortName: "Operativo",
       label: "1. Equilibrio Operativo (EBITDA = 0)",
       description: "Cubre costos variables y gastos fijos operativos mensuales.",
       value: be.peOperativo,
@@ -66,6 +108,8 @@ export function BreakEvenPanel({
     },
     {
       id: "contable",
+      code: "N2",
+      shortName: "Contable",
       label: "2. Equilibrio Contable (EBIT = 0)",
       description: "Cubre operación, depreciación implícita e intereses.",
       value: be.peContable,
@@ -74,16 +118,22 @@ export function BreakEvenPanel({
     },
     {
       id: "caja",
+      code: "N3",
+      shortName: "Caja / Deuda",
       label: "3. Equilibrio de Caja / Deuda (FCFE = 0)",
-      description: "Cubre operación, servicio total de deuda e impuestos sin déficit.",
+      description:
+        "Cubre operación, servicio total de deuda e impuestos sin déficit.",
       value: be.peCajaDeuda,
       safety: be.safetyCajaPct,
       color: "#F59E0B",
     },
     {
       id: "inversion",
+      code: "N4",
+      shortName: "Inversión (VAN=0)",
       label: "4. Equilibrio de Inversión (VAN = 0)",
-      description: "Nivel mínimo mensual para recuperar el capital y rendir el WACC.",
+      description:
+        "Nivel mínimo mensual para recuperar el capital y rendir el WACC.",
       value: be.peInversion,
       safety: be.safetyInversionPct,
       color: "#2563EB",
@@ -97,6 +147,16 @@ export function BreakEvenPanel({
       : Math.max(0, Math.min(100, (v / scaleMax) * 100));
 
   const currentPinPct = toPct(be.currentMonthlySales) ?? 0;
+  const clampedCurrentBadgePct = Math.max(12, Math.min(88, currentPinPct));
+
+  const resolvedMarkers = resolveHorizontalMarkers(
+    rows
+      .filter((r): r is typeof r & { value: number } => r.value !== null)
+      .map((r) => ({
+        ...r,
+        rawPct: toPct(r.value) ?? 0,
+      }))
+  );
 
   const chartData = be.curve.map((pt) => ({
     ventas: conv(pt.sales),
@@ -117,7 +177,7 @@ export function BreakEvenPanel({
   return (
     <section className="rounded-lg border border-[#E5E7EB] bg-white p-5 space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#E5E7EB] pb-3.5">
-        <div>
+        <div className="min-w-0">
           <h3 className="text-sm font-semibold text-zinc-950">
             <FinanceTerm
               termKey="punto-equilibrio"
@@ -148,64 +208,92 @@ export function BreakEvenPanel({
         </div>
       </div>
 
-      {/* 4-Level Proportional Thermometer */}
-      <div className="space-y-3">
-        <div className="flex items-center justify-between text-[11px] text-zinc-500">
-          <span>Escala de Ingresos Mensuales</span>
+      {/* 4-Level Proportional Thermometer with Collision-Free Markers */}
+      <div className="space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-500">
+          <span>Termómetro de Umbrales Mensuales</span>
           <span className="tabular-nums">
-            0 →{" "}
+            Escala: 0 →{" "}
             {formatCurrency(conv(scaleMax), displayCurrency, { compact: true })}
             /mes
           </span>
         </div>
 
-        <div className="relative pt-7 pb-6">
+        <div className="relative pt-8 pb-9">
           {/* Base Track */}
-          <div className="h-3 w-full rounded-full bg-zinc-100 border border-[#E5E7EB] overflow-hidden relative">
+          <div className="h-3.5 w-full rounded-full bg-zinc-100 border border-[#E5E7EB] overflow-hidden relative">
             <div
               className="h-full bg-emerald-500/20 border-r-2 border-[#10B981]"
               style={{ width: `${currentPinPct}%` }}
             />
+            {/* Exact ticks on track */}
+            {resolvedMarkers.map((m) => (
+              <span
+                key={`tick-${m.id}`}
+                className="absolute top-0 bottom-0 w-0.5"
+                style={{ left: `${m.rawPct}%`, backgroundColor: m.color }}
+              />
+            ))}
           </div>
 
-          {/* Current Sales Pin (top) */}
+          {/* Current Sales Pin (clamped horizontally) */}
           <div
             className="absolute top-0 -translate-x-1/2 flex flex-col items-center"
-            style={{ left: `${currentPinPct}%` }}
+            style={{ left: `${clampedCurrentBadgePct}%` }}
           >
-            <span className="whitespace-nowrap rounded bg-zinc-900 px-1.5 py-0.5 text-[10px] font-semibold text-white tabular-nums">
+            <span className="whitespace-nowrap rounded bg-zinc-900 px-2 py-0.5 text-[10px] font-semibold text-white tabular-nums shadow-sm">
               Actual:{" "}
               {formatCurrency(conv(be.currentMonthlySales), displayCurrency, {
                 compact: true,
               })}
             </span>
-            <span className="h-2.5 w-0.5 bg-zinc-900" />
           </div>
+          <div
+            className="absolute top-5 h-3 w-0.5 -translate-x-1/2 bg-zinc-900"
+            style={{ left: `${currentPinPct}%` }}
+          />
 
-          {/* Level Markers (bottom) */}
-          {rows.map((row, idx) => {
-            const left = toPct(row.value);
-            if (left === null) return null;
-            return (
-              <div
-                key={row.id}
-                className="absolute top-6 -translate-x-1/2 flex flex-col items-center"
-                style={{ left: `${left}%` }}
-                title={`${row.label}: ${formatCurrency(conv(row.value!), displayCurrency)}/mes`}
+          {/* Collision-Resolved Bottom Badges (N1..N4) */}
+          {resolvedMarkers.map((m) => (
+            <div
+              key={m.id}
+              className="absolute bottom-0 -translate-x-1/2 flex flex-col items-center"
+              style={{ left: `${m.displayPct}%` }}
+              title={`${m.label}: ${formatCurrency(conv(m.value), displayCurrency)}/mes`}
+            >
+              <span
+                className="h-2 w-0.5"
+                style={{ backgroundColor: m.color }}
+              />
+              <span
+                className="rounded border bg-white px-1.5 py-0.5 text-[10px] font-semibold tabular-nums leading-none shadow-[0_1px_2px_rgba(0,0,0,0.04)]"
+                style={{ color: m.color, borderColor: `${m.color}40` }}
               >
-                <span
-                  className="h-3.5 w-1 rounded-full"
-                  style={{ backgroundColor: row.color }}
-                />
-                <span
-                  className="mt-0.5 rounded px-1 text-[9px] font-semibold tabular-nums"
-                  style={{ color: row.color }}
-                >
-                  N{idx + 1}
-                </span>
-              </div>
-            );
-          })}
+                {m.code}
+              </span>
+            </div>
+          ))}
+        </div>
+
+        {/* Clean Non-Overlapping Legend Strip */}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-md border border-[#E5E7EB] bg-[#FAFAFA] px-3 py-2 text-[11px]">
+          {rows.map((r) => (
+            <span key={`leg-${r.id}`} className="inline-flex items-center gap-1.5 text-zinc-600">
+              <span
+                className="h-2 w-2 rounded-full shrink-0"
+                style={{ backgroundColor: r.color }}
+              />
+              <strong className="font-semibold text-zinc-800">{r.code}:</strong>
+              <span>{r.shortName}</span>
+              <span className="tabular-nums text-zinc-500">
+                (
+                {r.value !== null
+                  ? formatCurrency(conv(r.value), displayCurrency, { compact: true })
+                  : "N/D"}
+                )
+              </span>
+            </span>
+          ))}
         </div>
       </div>
 
@@ -223,12 +311,15 @@ export function BreakEvenPanel({
               <thead className="bg-[#FAFAFA] border-b border-[#E5E7EB] text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
                 <tr>
                   <th className="px-3.5 py-2.5">Nivel</th>
-                  <th className="px-3 py-2.5 text-right">Venta Requerida / Mes</th>
-                  <th className="px-3.5 py-2.5 text-right">
+                  <th className="px-3 py-2.5 text-right whitespace-nowrap">
+                    Venta Req. / Mes
+                  </th>
+                  <th className="px-3.5 py-2.5 text-right whitespace-nowrap">
                     <FinanceTerm
                       termKey="margen-seguridad"
                       label="Margen Seg."
                       showIcon={false}
+                      align="right"
                     />
                   </th>
                 </tr>
@@ -286,12 +377,12 @@ export function BreakEvenPanel({
           <div className="mb-2 text-xs font-semibold text-zinc-900">
             Curva de Cruce: Ingresos vs. Costos Totales
           </div>
-          <div className="h-[225px] w-full min-w-0">
+          <div className="h-[235px] w-full min-w-0">
             {mounted ? (
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart
                   data={chartData}
-                  margin={{ top: 8, right: 12, left: 0, bottom: 0 }}
+                  margin={{ top: 8, right: 14, left: 4, bottom: 4 }}
                 >
                   <CartesianGrid
                     strokeDasharray="3 3"
@@ -300,6 +391,7 @@ export function BreakEvenPanel({
                   />
                   <XAxis
                     dataKey="ventas"
+                    minTickGap={28}
                     tickFormatter={(v: number) =>
                       formatAxisCurrency(v, displayCurrency)
                     }
@@ -314,7 +406,7 @@ export function BreakEvenPanel({
                     tick={{ fontSize: 10, fill: "#71717A" }}
                     axisLine={false}
                     tickLine={false}
-                    width={56}
+                    width={70}
                   />
                   <Tooltip
                     labelFormatter={(v) =>
@@ -332,7 +424,7 @@ export function BreakEvenPanel({
                       fontSize: "11px",
                     }}
                   />
-                  <Legend wrapperStyle={{ fontSize: "10px" }} />
+                  <Legend wrapperStyle={{ fontSize: "10px", paddingTop: "6px" }} />
                   <ReferenceLine
                     x={conv(be.currentMonthlySales)}
                     stroke="#18181B"

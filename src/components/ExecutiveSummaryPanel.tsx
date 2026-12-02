@@ -370,6 +370,7 @@ export function ExecutiveSummaryPanel({
                   />
                   <XAxis
                     dataKey="periodo"
+                    minTickGap={24}
                     tick={{ fontSize: 10, fill: "#71717A" }}
                     axisLine={{ stroke: "#E5E7EB" }}
                     tickLine={false}
@@ -381,7 +382,7 @@ export function ExecutiveSummaryPanel({
                     tick={{ fontSize: 10, fill: "#71717A" }}
                     axisLine={false}
                     tickLine={false}
-                    width={60}
+                    width={72}
                   />
                   <Tooltip
                     formatter={(v) =>

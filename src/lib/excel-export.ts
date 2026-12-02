@@ -8,6 +8,7 @@ import type {
 import { convertAmount, COUNTRIES, CURRENCIES } from "./currency";
 import {
   calculateDebtAmortization,
+  calculateDetailedFinancialProjection,
   calculateFourLevelBreakEven,
   calculateProductMixSummary,
   evaluateCapTable,
@@ -231,6 +232,57 @@ export function exportProjectExcelWorkbook(
     { wch: 36 },
   ];
   XLSX.utils.book_append_sheet(wb, wsFlows, "Flujo Plan vs Real");
+
+  // 2b. Sheet: Proyección Financiera Detallada (Anual)
+  const proj = calculateDetailedFinancialProjection(project, evaluation);
+  const projCols = [...proj.annualRows, proj.totals];
+  const projHeaders = [
+    `Concepto (${targetCurrency})`,
+    ...projCols.map((c) => c.label),
+  ];
+  const projMatrix: Array<Array<string | number>> = [
+    ["Ingresos / Ventas Brutas", ...projCols.map((c) => round(c.revenue))],
+    ["(-) Costos Variables", ...projCols.map((c) => round(-c.variableCosts))],
+    ["Margen Bruto", ...projCols.map((c) => round(c.grossMargin))],
+    ["Margen Bruto (%)", ...projCols.map((c) => pct(c.grossMarginPct))],
+    ["(-) Gastos Fijos / OPEX", ...projCols.map((c) => round(-c.fixedOpex))],
+    ["EBITDA", ...projCols.map((c) => round(c.ebitda))],
+    ["Margen EBITDA (%)", ...projCols.map((c) => pct(c.ebitdaMarginPct))],
+    ["(-) Depreciación Ref.", ...projCols.map((c) => round(-c.depreciation))],
+    ["EBIT", ...projCols.map((c) => round(c.ebit))],
+    ["(-) Intereses Deuda", ...projCols.map((c) => round(-c.debtInterest))],
+    ["(-) Impuesto a la Renta", ...projCols.map((c) => round(-c.incomeTax))],
+    ["Utilidad Neta Estimada", ...projCols.map((c) => round(c.netIncome))],
+    ["(-) Inversión / CAPEX", ...projCols.map((c) => round(-c.capex))],
+    [
+      "(-) Amortización Capital",
+      ...projCols.map((c) => round(-c.debtPrincipal)),
+    ],
+    [
+      "Flujo de Caja Libre (Proyecto)",
+      ...projCols.map((c) => round(c.freeCashFlowProject)),
+    ],
+    [
+      "Flujo Neto Inversor (FCFE)",
+      ...projCols.map((c) => round(c.freeCashFlowEquity)),
+    ],
+    [
+      "Flujo de Caja Acumulado",
+      ...projCols.map((c) => round(c.cumulativeCashFlow)),
+    ],
+  ];
+  if (proj.hasDebt) {
+    projMatrix.push([
+      "DSCR",
+      ...projCols.map((c) => (c.dscr !== null ? `${c.dscr.toFixed(2)}x` : "—")),
+    ]);
+  }
+  const wsProj = XLSX.utils.aoa_to_sheet([projHeaders, ...projMatrix]);
+  wsProj["!cols"] = [
+    { wch: 30 },
+    ...projCols.map(() => ({ wch: 18 })),
+  ];
+  XLSX.utils.book_append_sheet(wb, wsProj, "Proyeccion Detallada");
 
   // 3. Sheet: Punto de Equilibrio (4 Niveles)
   const be = calculateFourLevelBreakEven(project, evaluation);

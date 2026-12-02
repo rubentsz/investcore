@@ -290,16 +290,16 @@ export function MonteCarloPanel({
                 />
                 <XAxis
                   dataKey="label"
+                  minTickGap={28}
                   tick={{ fontSize: 10, fill: "#71717A" }}
                   axisLine={{ stroke: "#E5E7EB" }}
                   tickLine={false}
-                  interval={2}
                 />
                 <YAxis
                   tick={{ fontSize: 11, fill: "#71717A" }}
                   axisLine={false}
                   tickLine={false}
-                  width={40}
+                  width={46}
                 />
                 <Tooltip
                   formatter={(value, _name, props) => {

@@ -25,6 +25,7 @@ import {
 import { TEMPLATE_CATALOG } from "@/lib/templates";
 import { FinanceTerm } from "@/components/FinanceTerm";
 import { ProjectCharts } from "@/components/ProjectCharts";
+import { DetailedProjectionTable } from "@/components/DetailedProjectionTable";
 import { BreakEvenPanel } from "@/components/BreakEvenPanel";
 import { MoneyFlowSankey } from "@/components/MoneyFlowSankey";
 import { ExecutiveSummaryPanel } from "@/components/ExecutiveSummaryPanel";
@@ -223,6 +224,13 @@ function SharedProjectContent() {
       />
 
       <ProjectCharts
+        project={project}
+        evaluation={evaluation}
+        displayCurrency={activeCurrency}
+        exchangeRates={exchangeRates}
+      />
+
+      <DetailedProjectionTable
         project={project}
         evaluation={evaluation}
         displayCurrency={activeCurrency}

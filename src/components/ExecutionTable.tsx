@@ -292,7 +292,7 @@ export function ExecutionTable({
         <table className="w-full border-collapse text-left text-xs">
           <thead>
             <tr className="border-b border-[#E5E7EB] bg-[#FAFAFA] text-[11px] font-medium uppercase tracking-wider text-zinc-500">
-              <th className="sticky left-0 z-10 bg-[#FAFAFA] px-4 py-2.5 whitespace-nowrap">
+              <th className="sticky left-0 z-10 border-r border-[#E5E7EB] bg-[#FAFAFA] px-4 py-2.5 whitespace-nowrap">
                 Período (Mes)
               </th>
               <th className="px-3 py-2.5 text-right whitespace-nowrap">
@@ -342,12 +342,18 @@ export function ExecutionTable({
                   key={row.periodId}
                   className={`group transition-colors ${
                     isClosed
-                      ? "bg-[#FAFAFA]/60 hover:bg-[#FAFAFA]"
-                      : "bg-white hover:bg-[#FAFAFA]/70"
+                      ? "bg-[#FAFAFA] hover:bg-zinc-100/70"
+                      : "bg-white hover:bg-[#FAFAFA]"
                   }`}
                 >
                   {/* Period label */}
-                  <td className="sticky left-0 z-10 bg-inherit px-4 py-2.5 whitespace-nowrap">
+                  <td
+                    className={`sticky left-0 z-10 border-r border-[#E5E7EB] px-4 py-2.5 whitespace-nowrap ${
+                      isClosed
+                        ? "bg-[#FAFAFA] group-hover:bg-zinc-100"
+                        : "bg-white group-hover:bg-[#FAFAFA]"
+                    }`}
+                  >
                     <div className="flex items-center gap-2">
                       <span className="font-medium text-zinc-900">
                         {row.label}
@@ -577,7 +583,7 @@ export function ExecutionTable({
           {/* Totals Footer */}
           <tfoot>
             <tr className="border-t-2 border-[#E5E7EB] bg-[#FAFAFA] font-semibold text-zinc-950">
-              <td className="sticky left-0 z-10 bg-[#FAFAFA] px-4 py-3 whitespace-nowrap">
+              <td className="sticky left-0 z-10 border-r border-[#E5E7EB] bg-[#FAFAFA] px-4 py-3 whitespace-nowrap">
                 Total Horizonte ({evaluation.totalPeriodsCount} períodos)
               </td>
               <td className="px-3 py-3 text-right tabular-nums whitespace-nowrap">
