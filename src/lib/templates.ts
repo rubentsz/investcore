@@ -1,4 +1,5 @@
 import type {
+  BusinessSectorPreset,
   CashflowPeriod,
   CountryCode,
   CurrencyCode,
@@ -27,31 +28,51 @@ export const TEMPLATE_CATALOG: TemplateMetadata[] = [
   {
     type: "real_estate_dev",
     title: "Desarrollo Inmobiliario",
-    shortTitle: "Desarrollo Inmobiliario",
+    shortTitle: "Desarrollo en Pozo",
     subtitle: "Pozo / Construcción y Venta",
     description:
       "Modela adquisición de terreno, curva de desembolsos de obra por m², preventas escalonadas y entregas finales.",
-    keyMetrics: ["TIR", "VAN", "Payback", "CAPEX Ejecutado"],
+    keyMetrics: ["TIR / TIRM", "VAN", "Payback", "CAPEX Ejecutado"],
     accentTag: "Obra y Venta",
   },
   {
     type: "rental_property",
     title: "Inmueble para Renta",
-    shortTitle: "Inmueble para Renta",
+    shortTitle: "Renta Largo Plazo",
     subtitle: "Alquiler Residencial o Comercial",
     description:
-      "Evalúa compra, escritura/reforma, renta neta de vacancia, OPEX, Cap Rate, Cash-on-Cash y amortización de deuda.",
-    keyMetrics: ["Cap Rate", "Cash-on-Cash", "NOI", "Amortización"],
-    accentTag: "Flujo Recurrente",
+      "Evalúa compra, escritura/reforma, renta mensual neta de vacancia, OPEX, Cap Rate, DSCR e hipoteca con gracia.",
+    keyMetrics: ["Cap Rate", "Cash-on-Cash", "DSCR", "NOI"],
+    accentTag: "Renta Tradicional",
+  },
+  {
+    type: "short_term_rental",
+    title: "Airbnb / Renta Temporal",
+    shortTitle: "Airbnb / Temporal",
+    subtitle: "Alquiler por Noche (ADR + Ocupación)",
+    description:
+      "Proyecta tarifa diaria (ADR), tasa de ocupación, comisión de plataforma/gestión, servicios y retorno vs. benchmark.",
+    keyMetrics: ["ADR × Ocup.", "Cap Rate", "Cash-on-Cash", "DSCR"],
+    accentTag: "Renta Corta",
+  },
+  {
+    type: "fix_and_flip",
+    title: "Fix & Flip",
+    shortTitle: "Fix & Flip",
+    subtitle: "Comprar, Remodelar y Revender",
+    description:
+      "Simula compra, remodelación con contingencia, gastos de tenencia, crédito puente opcional y salida con plusvalía.",
+    keyMetrics: ["TIR Anual", "ROI", "MOIC", "Payback"],
+    accentTag: "Plusvalía Corta",
   },
   {
     type: "operating_business",
     title: "Negocio Operativo",
     shortTitle: "Negocio Operativo",
-    subtitle: "Comercio / Servicios / Industria",
+    subtitle: "Comercio / Gastronomía / SaaS / Industria",
     description:
-      "Proyecta CAPEX, capital de trabajo, crecimiento de ventas, mix de productos con márgenes ponderados y punto de equilibrio.",
-    keyMetrics: ["Mix Productos", "Punto Equilibrio", "TIR", "ROI"],
+      "Presets por rubro, mix de productos ponderado, rampa comercial Año 1, préstamo CAPEX con gracia y 4 niveles de equilibrio.",
+    keyMetrics: ["Mix Productos", "4 Niveles PE", "TIRM", "DSCR"],
     accentTag: "Operación",
   },
   {
@@ -85,6 +106,7 @@ export interface RentalPropertyParams {
   financedPercent: number;
   annualLoanRate: number;
   loanTermMonths: number;
+  loanGraceMonths: number;
   monthlyRent: number;
   annualVacancyPercent: number;
   monthlyOpex: number;
@@ -93,11 +115,46 @@ export interface RentalPropertyParams {
   includeExitSale: number; // 1 = yes, 0 = no
 }
 
+export interface ShortTermRentalParams {
+  acquisitionPrice: number;
+  closingAndFurnishing: number;
+  financedPercent: number;
+  annualLoanRate: number;
+  loanTermMonths: number;
+  loanGraceMonths: number;
+  adrNightly: number;
+  occupancyPercent: number;
+  platformFeePercent: number;
+  monthlyFixedOpex: number;
+  horizonMonths: number;
+  annualAppreciationPercent: number;
+  includeExitSale: number;
+}
+
+export interface FixAndFlipParams {
+  purchasePrice: number;
+  closingCostsPercent: number;
+  renovationBudget: number;
+  contingencyPercent: number;
+  holdingMonths: number;
+  monthlyHoldingCosts: number;
+  targetSalePrice: number;
+  sellingCommissionPercent: number;
+  bridgeLoanPercent: number;
+  bridgeLoanAnnualRate: number;
+}
+
 export interface OperatingBusinessParams {
+  sectorPreset: BusinessSectorPreset;
   initialCapex: number;
   workingCapital: number;
+  financedCapexPercent: number;
+  annualLoanRate: number;
+  loanTermMonths: number;
+  loanGraceMonths: number;
   initialMonthlyRevenue: number;
   monthlyGrowthPercent: number;
+  enableYear1Ramp: number; // 1 = gradual 50%..100% ramp over months 1..12
   variableCostPercent: number;
   fixedMonthlyOpex: number;
   horizonMonths: number;
@@ -116,30 +173,111 @@ export interface FinancialInvestmentParams {
 export type AnyTemplateParams =
   | RealEstateDevParams
   | RentalPropertyParams
+  | ShortTermRentalParams
+  | FixAndFlipParams
   | OperatingBusinessParams
   | FinancialInvestmentParams;
 
+export interface BusinessPresetDefinition {
+  id: BusinessSectorPreset;
+  label: string;
+  description: string;
+  capexUsd: number;
+  workingCapitalUsd: number;
+  monthlyRevenueUsd: number;
+  monthlyOpexUsd: number;
+  monthlyGrowthPercent: number;
+  productMix: ProductMixItem[];
+}
+
+export const BUSINESS_SECTOR_PRESETS: Record<
+  BusinessSectorPreset,
+  BusinessPresetDefinition
+> = {
+  generico: {
+    id: "generico",
+    label: "Proyecto Genérico",
+    description: "Equilibrado para cualquier negocio o emprendimiento",
+    capexUsd: 65_000,
+    workingCapitalUsd: 20_000,
+    monthlyRevenueUsd: 16_000,
+    monthlyOpexUsd: 5_800,
+    monthlyGrowthPercent: 3.5,
+    productMix: [
+      { id: "prod-core", name: "Producto Principal (Core)", salesSharePercent: 55, grossMarginPercent: 52 },
+      { id: "prod-premium", name: "Línea Premium / Servicios", salesSharePercent: 30, grossMarginPercent: 72 },
+      { id: "prod-addons", name: "Accesorios / Complementarios", salesSharePercent: 15, grossMarginPercent: 45 },
+    ],
+  },
+  comercio: {
+    id: "comercio",
+    label: "Comercio / Retail",
+    description: "Tienda física u online con stock y alta rotación",
+    capexUsd: 55_000,
+    workingCapitalUsd: 28_000,
+    monthlyRevenueUsd: 28_000,
+    monthlyOpexUsd: 5_400,
+    monthlyGrowthPercent: 2.5,
+    productMix: [
+      { id: "com-rot", name: "Artículos Alta Rotación", salesSharePercent: 45, grossMarginPercent: 32 },
+      { id: "com-dest", name: "Línea Destacada", salesSharePercent: 35, grossMarginPercent: 46 },
+      { id: "com-acc", name: "Accesorios y Extras", salesSharePercent: 20, grossMarginPercent: 60 },
+    ],
+  },
+  gastronomia: {
+    id: "gastronomia",
+    label: "Gastronomía / Café",
+    description: "Restaurante, cafetería o bar con salón y delivery",
+    capexUsd: 95_000,
+    workingCapitalUsd: 15_000,
+    monthlyRevenueUsd: 32_000,
+    monthlyOpexUsd: 10_200,
+    monthlyGrowthPercent: 2.0,
+    productMix: [
+      { id: "gas-platos", name: "Platos Principales", salesSharePercent: 45, grossMarginPercent: 58 },
+      { id: "gas-beb", name: "Bebidas y Cafetería", salesSharePercent: 35, grossMarginPercent: 74 },
+      { id: "gas-post", name: "Postres y Combos", salesSharePercent: 20, grossMarginPercent: 65 },
+    ],
+  },
+  servicios: {
+    id: "servicios",
+    label: "Servicios / SaaS",
+    description: "Agencia, clínica, consultora o software sin inventario",
+    capexUsd: 30_000,
+    workingCapitalUsd: 10_000,
+    monthlyRevenueUsd: 18_000,
+    monthlyOpexUsd: 7_400,
+    monthlyGrowthPercent: 4.5,
+    productMix: [
+      { id: "srv-rec", name: "Planes Recurrentes (MRR)", salesSharePercent: 60, grossMarginPercent: 80 },
+      { id: "srv-proj", name: "Proyectos a Medida", salesSharePercent: 25, grossMarginPercent: 65 },
+      { id: "srv-sup", name: "Consultoría y Soporte", salesSharePercent: 15, grossMarginPercent: 75 },
+    ],
+  },
+  distribuidora: {
+    id: "distribuidora",
+    label: "Distribuidora / Industria",
+    description: "Alto volumen mayorista con galpón, flota y stock",
+    capexUsd: 260_000,
+    workingCapitalUsd: 90_000,
+    monthlyRevenueUsd: 145_000,
+    monthlyOpexUsd: 11_500,
+    monthlyGrowthPercent: 1.8,
+    productMix: [
+      { id: "dist-mas", name: "Línea Masiva (Volumen)", salesSharePercent: 50, grossMarginPercent: 18 },
+      { id: "dist-int", name: "Línea Intermedia", salesSharePercent: 30, grossMarginPercent: 25 },
+      { id: "dist-esp", name: "Especialidades", salesSharePercent: 20, grossMarginPercent: 36 },
+    ],
+  },
+};
+
+// Commercial ramp-up curve over months 1..12 (gradual traction from 55% to 100%)
+const YEAR1_RAMP_WEIGHTS = [
+  0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1.0, 1.0, 1.0,
+];
+
 export function getDefaultProductMix(): ProductMixItem[] {
-  return [
-    {
-      id: "prod-core",
-      name: "Producto Principal (Core)",
-      salesSharePercent: 55,
-      grossMarginPercent: 52,
-    },
-    {
-      id: "prod-premium",
-      name: "Línea Premium / Servicios",
-      salesSharePercent: 30,
-      grossMarginPercent: 72,
-    },
-    {
-      id: "prod-addons",
-      name: "Accesorios / Complementarios",
-      salesSharePercent: 15,
-      grossMarginPercent: 45,
-    },
-  ];
+  return BUSINESS_SECTOR_PRESETS.generico.productMix.map((p) => ({ ...p }));
 }
 
 const MONTH_NAMES = [
@@ -172,7 +310,7 @@ export function formatPeriodLabel(startDate: string, periodIndex: number): strin
 }
 
 function roundForCurrency(value: number, currency: CurrencyCode): number {
-  if (currency === "PYG") {
+  if (currency === "PYG" || currency === "CLP" || currency === "COP") {
     return Math.round(value);
   }
   return Math.round(value * 100) / 100;
@@ -180,13 +318,39 @@ function roundForCurrency(value: number, currency: CurrencyCode): number {
 
 function scaleFromUsd(usdAmount: number, currency: CurrencyCode): number {
   const raw = convertAmount(usdAmount, "USD", currency, DEFAULT_EXCHANGE_RATES);
-  if (currency === "PYG") {
+  if (currency === "PYG" || currency === "COP") {
     return Math.round(raw / 100_000) * 100_000;
   }
-  if (currency === "ARS") {
+  if (currency === "ARS" || currency === "CLP") {
     return Math.round(raw / 10_000) * 10_000;
   }
   return Math.round(raw / 100) * 100;
+}
+
+export function buildOperatingBusinessPresetParams(
+  presetId: BusinessSectorPreset,
+  currency: CurrencyCode
+): OperatingBusinessParams {
+  const preset = BUSINESS_SECTOR_PRESETS[presetId];
+  const mix = preset.productMix.map((m) => ({ ...m }));
+  const summary = calculateProductMixSummary(mix);
+
+  return {
+    sectorPreset: presetId,
+    initialCapex: scaleFromUsd(preset.capexUsd, currency),
+    workingCapital: scaleFromUsd(preset.workingCapitalUsd, currency),
+    financedCapexPercent: 0,
+    annualLoanRate: 9.5,
+    loanTermMonths: 60,
+    loanGraceMonths: 0,
+    initialMonthlyRevenue: scaleFromUsd(preset.monthlyRevenueUsd, currency),
+    monthlyGrowthPercent: preset.monthlyGrowthPercent,
+    enableYear1Ramp: 1,
+    variableCostPercent: summary.weightedVariableCostPercent,
+    fixedMonthlyOpex: scaleFromUsd(preset.monthlyOpexUsd, currency),
+    horizonMonths: 24,
+    productMix: mix,
+  };
 }
 
 export function getDefaultTemplateParams(
@@ -223,6 +387,7 @@ export function getDefaultTemplateParams(
         financedPercent: 0,
         annualLoanRate: 7.5,
         loanTermMonths: 180,
+        loanGraceMonths: 0,
         monthlyRent:
           currency === "PYG"
             ? 16_000_000
@@ -241,29 +406,72 @@ export function getDefaultTemplateParams(
         includeExitSale: 1,
       };
 
-    case "operating_business": {
-      const defaultMix = getDefaultProductMix();
-      const mixSummary = calculateProductMixSummary(defaultMix);
+    case "short_term_rental":
       return {
-        initialCapex: scaleFromUsd(65_000, currency),
-        workingCapital: scaleFromUsd(20_000, currency),
-        initialMonthlyRevenue: scaleFromUsd(14_000, currency),
-        monthlyGrowthPercent: 4.5,
-        variableCostPercent: mixSummary.weightedVariableCostPercent,
-        fixedMonthlyOpex: scaleFromUsd(6_200, currency),
-        horizonMonths: 24,
-        productMix: defaultMix,
+        acquisitionPrice: scaleFromUsd(145_000, currency),
+        closingAndFurnishing: scaleFromUsd(18_000, currency),
+        financedPercent: 0,
+        annualLoanRate: 8.0,
+        loanTermMonths: 180,
+        loanGraceMonths: 0,
+        adrNightly:
+          currency === "PYG"
+            ? 820_000
+            : Math.round(
+                convertAmount(105, "USD", currency, DEFAULT_EXCHANGE_RATES)
+              ),
+        occupancyPercent: 68,
+        platformFeePercent: 18,
+        monthlyFixedOpex:
+          currency === "PYG"
+            ? 3_100_000
+            : Math.round(
+                convertAmount(420, "USD", currency, DEFAULT_EXCHANGE_RATES)
+              ),
+        horizonMonths: 36,
+        annualAppreciationPercent: 4.0,
+        includeExitSale: 1,
       };
-    }
+
+    case "fix_and_flip":
+      return {
+        purchasePrice: scaleFromUsd(125_000, currency),
+        closingCostsPercent: 4,
+        renovationBudget: scaleFromUsd(32_000, currency),
+        contingencyPercent: 10,
+        holdingMonths: 9,
+        monthlyHoldingCosts: scaleFromUsd(450, currency),
+        targetSalePrice: scaleFromUsd(215_000, currency),
+        sellingCommissionPercent: 4,
+        bridgeLoanPercent: 0,
+        bridgeLoanAnnualRate: 12,
+      };
+
+    case "operating_business":
+      return buildOperatingBusinessPresetParams("generico", currency);
 
     case "financial_investment":
       return {
         initialCapital: scaleFromUsd(50_000, currency),
         monthlyContribution: scaleFromUsd(1_500, currency),
         expectedAnnualTeaPercent:
-          currency === "BRL" ? 12.0 : currency === "PYG" ? 11.5 : 8.5,
+          currency === "BRL"
+            ? 12.0
+            : currency === "PYG" || currency === "COP"
+              ? 11.5
+              : currency === "MXN"
+                ? 10.5
+                : 8.5,
         expectedInflationPercent:
-          currency === "BRL" ? 4.5 : currency === "PYG" ? 4.2 : 2.8,
+          currency === "BRL"
+            ? 4.5
+            : currency === "PYG"
+              ? 4.2
+              : currency === "COP"
+                ? 5.5
+                : currency === "MXN"
+                  ? 4.4
+                  : 2.8,
         horizonMonths: 36,
         payoutMode: "compound_maturity",
       };
@@ -303,6 +511,7 @@ export function generateCashflowPeriods(
   debtAmount?: number;
   loanRateAnnual?: number;
   loanTermMonths?: number;
+  loanGraceMonths?: number;
   fixedMonthlyCosts?: number;
   variableMarginRatio?: number;
   monthlyDebtService?: number;
@@ -380,17 +589,26 @@ export function generateCashflowPeriods(
 
   if (templateType === "rental_property") {
     const p = params as RentalPropertyParams;
-    const months = Math.max(6, Math.min(120, Math.round(p.horizonMonths)));
+    const months = Math.max(3, Math.min(120, Math.round(p.horizonMonths)));
     const loanTerm = Math.max(12, Math.round(p.loanTermMonths || 180));
+    const loanGrace = Math.max(
+      0,
+      Math.min(loanTerm - 1, Math.round(p.loanGraceMonths || 0))
+    );
     const totalPropertyCost = p.acquisitionPrice + p.closingAndRenovation;
     const debtAmount = p.acquisitionPrice * (p.financedPercent / 100);
     const equityInvested = Math.max(0, totalPropertyCost - debtAmount);
 
     const debtSchedule =
       debtAmount > 0
-        ? calculateDebtAmortization(debtAmount, p.annualLoanRate, loanTerm, months)
+        ? calculateDebtAmortization(
+            debtAmount,
+            p.annualLoanRate,
+            loanTerm,
+            months,
+            loanGrace
+          )
         : null;
-    const monthlyDebtService = debtSchedule?.monthlyPayment ?? 0;
 
     const effectiveMonthlyRent =
       p.monthlyRent * (1 - p.annualVacancyPercent / 100);
@@ -415,8 +633,8 @@ export function generateCashflowPeriods(
         yearIndex
       );
       let inflow = effectiveMonthlyRent * rentEscalator;
-      const periodDebtService =
-        debtSchedule && m <= debtSchedule.termMonths ? monthlyDebtService : 0;
+      const debtRow = debtSchedule?.rows[m - 1];
+      const periodDebtService = debtRow ? debtRow.payment : 0;
       const outflow = p.monthlyOpex + periodDebtService;
 
       if (m === months && p.includeExitSale === 1) {
@@ -440,7 +658,9 @@ export function generateCashflowPeriods(
         notes:
           m === months && p.includeExitSale === 1
             ? "Renta mensual + valor residual neto de deuda"
-            : "Renta neta de vacancia menos OPEX",
+            : debtRow?.isGrace
+              ? "Renta mensual menos OPEX e interés (período de gracia)"
+              : "Renta neta de vacancia menos OPEX",
       });
     }
 
@@ -451,19 +671,221 @@ export function generateCashflowPeriods(
       debtAmount: roundForCurrency(debtAmount, currency),
       loanRateAnnual: debtAmount > 0 ? p.annualLoanRate : undefined,
       loanTermMonths: debtAmount > 0 ? loanTerm : undefined,
+      loanGraceMonths: debtAmount > 0 ? loanGrace : undefined,
       fixedMonthlyCosts: roundForCurrency(
-        p.monthlyOpex + monthlyDebtService,
+        p.monthlyOpex + (debtSchedule?.monthlyPayment ?? 0),
         currency
       ),
-      variableMarginRatio: 1 - p.annualVacancyPercent / 100,
-      monthlyDebtService: roundForCurrency(monthlyDebtService, currency),
+      variableMarginRatio: Math.max(0.05, 1 - p.annualVacancyPercent / 100),
+      monthlyDebtService: roundForCurrency(
+        debtSchedule?.monthlyPayment ?? 0,
+        currency
+      ),
+    };
+  }
+
+  if (templateType === "short_term_rental") {
+    const p = params as ShortTermRentalParams;
+    const months = Math.max(3, Math.min(120, Math.round(p.horizonMonths)));
+    const loanTerm = Math.max(12, Math.round(p.loanTermMonths || 180));
+    const loanGrace = Math.max(
+      0,
+      Math.min(loanTerm - 1, Math.round(p.loanGraceMonths || 0))
+    );
+    const totalPropertyCost = p.acquisitionPrice + p.closingAndFurnishing;
+    const debtAmount = p.acquisitionPrice * (p.financedPercent / 100);
+    const equityInvested = Math.max(0, totalPropertyCost - debtAmount);
+
+    const debtSchedule =
+      debtAmount > 0
+        ? calculateDebtAmortization(
+            debtAmount,
+            p.annualLoanRate,
+            loanTerm,
+            months,
+            loanGrace
+          )
+        : null;
+
+    const grossMonthlyRevenue =
+      p.adrNightly * 30.4 * (Math.min(100, Math.max(0, p.occupancyPercent)) / 100);
+    const platformRatio = Math.min(60, Math.max(0, p.platformFeePercent)) / 100;
+
+    periods.push({
+      id: `${idPrefix}-m0`,
+      periodIndex: 0,
+      label: formatPeriodLabel(startDate, 0),
+      plannedInflow: 0,
+      plannedOutflow: roundForCurrency(equityInvested, currency),
+      actualInflow: null,
+      actualOutflow: null,
+      isCapex: true,
+      status: "open",
+      notes: "Adquisición, escritura y equipamiento / amoblamiento Airbnb",
+    });
+
+    for (let m = 1; m <= months; m++) {
+      const yearIndex = Math.floor((m - 1) / 12);
+      const adrEscalator = Math.pow(
+        1 + p.annualAppreciationPercent / 100,
+        yearIndex
+      );
+      const monthlyRevenue = grossMonthlyRevenue * adrEscalator;
+      const platformFee = monthlyRevenue * platformRatio;
+      const debtRow = debtSchedule?.rows[m - 1];
+      const periodDebtService = debtRow ? debtRow.payment : 0;
+
+      let inflow = monthlyRevenue;
+      const outflow = platformFee + p.monthlyFixedOpex + periodDebtService;
+
+      if (m === months && p.includeExitSale === 1) {
+        const exitValue =
+          p.acquisitionPrice *
+          Math.pow(1 + p.annualAppreciationPercent / 100, months / 12);
+        const remainingDebt = debtSchedule?.remainingBalanceAtHorizon ?? 0;
+        inflow += Math.max(0, exitValue - remainingDebt);
+      }
+
+      periods.push({
+        id: `${idPrefix}-m${m}`,
+        periodIndex: m,
+        label: formatPeriodLabel(startDate, m),
+        plannedInflow: roundForCurrency(inflow, currency),
+        plannedOutflow: roundForCurrency(outflow, currency),
+        actualInflow: null,
+        actualOutflow: null,
+        isCapex: false,
+        status: "open",
+        notes:
+          m === months && p.includeExitSale === 1
+            ? "Ingreso Airbnb + venta residual neta de deuda"
+            : `ADR × ${p.occupancyPercent}% ocup. menos gestión y servicios`,
+      });
+    }
+
+    return {
+      periods,
+      propertyValue: roundForCurrency(totalPropertyCost, currency),
+      equityInvested: roundForCurrency(equityInvested, currency),
+      debtAmount: roundForCurrency(debtAmount, currency),
+      loanRateAnnual: debtAmount > 0 ? p.annualLoanRate : undefined,
+      loanTermMonths: debtAmount > 0 ? loanTerm : undefined,
+      loanGraceMonths: debtAmount > 0 ? loanGrace : undefined,
+      fixedMonthlyCosts: roundForCurrency(
+        p.monthlyFixedOpex + (debtSchedule?.monthlyPayment ?? 0),
+        currency
+      ),
+      variableMarginRatio: Math.max(0.05, 1 - platformRatio),
+      monthlyDebtService: roundForCurrency(
+        debtSchedule?.monthlyPayment ?? 0,
+        currency
+      ),
+    };
+  }
+
+  if (templateType === "fix_and_flip") {
+    const p = params as FixAndFlipParams;
+    const months = Math.max(3, Math.min(36, Math.round(p.holdingMonths)));
+    const closingCost = p.purchasePrice * (p.closingCostsPercent / 100);
+    const totalReno =
+      p.renovationBudget * (1 + p.contingencyPercent / 100);
+    const debtAmount = p.purchasePrice * (p.bridgeLoanPercent / 100);
+    const equityAtPurchase = Math.max(0, p.purchasePrice + closingCost - debtAmount);
+
+    const monthlyBridgeInterest =
+      debtAmount > 0 ? (debtAmount * (p.bridgeLoanAnnualRate / 100)) / 12 : 0;
+
+    // Renovation deployed across months 1 .. max(1, months - 2)
+    const renoMonths = Math.max(1, months - 2);
+    const monthlyRenoDraw = totalReno / renoMonths;
+
+    periods.push({
+      id: `${idPrefix}-m0`,
+      periodIndex: 0,
+      label: formatPeriodLabel(startDate, 0),
+      plannedInflow: 0,
+      plannedOutflow: roundForCurrency(equityAtPurchase, currency),
+      actualInflow: null,
+      actualOutflow: null,
+      isCapex: true,
+      status: "open",
+      notes: "Compra del inmueble y gastos de escritura (neto crédito puente)",
+    });
+
+    for (let m = 1; m <= months; m++) {
+      const isFinal = m === months;
+      const renoDraw = m <= renoMonths ? monthlyRenoDraw : 0;
+      const sellCommission = isFinal
+        ? p.targetSalePrice * (p.sellingCommissionPercent / 100)
+        : 0;
+      const bridgePayoff = isFinal ? debtAmount : 0;
+
+      const inflow = isFinal ? p.targetSalePrice : 0;
+      const outflow =
+        renoDraw +
+        p.monthlyHoldingCosts +
+        monthlyBridgeInterest +
+        sellCommission +
+        bridgePayoff;
+
+      periods.push({
+        id: `${idPrefix}-m${m}`,
+        periodIndex: m,
+        label: formatPeriodLabel(startDate, m),
+        plannedInflow: roundForCurrency(inflow, currency),
+        plannedOutflow: roundForCurrency(outflow, currency),
+        actualInflow: null,
+        actualOutflow: null,
+        isCapex: m <= renoMonths,
+        status: "open",
+        notes: isFinal
+          ? "Venta final del inmueble, comisión y cancelación crédito puente"
+          : m <= renoMonths
+            ? "Obra de remodelación + gastos de tenencia"
+            : "Comercialización y gastos de tenencia",
+      });
+    }
+
+    const totalCost = p.purchasePrice + closingCost + totalReno;
+    return {
+      periods,
+      propertyValue: roundForCurrency(totalCost, currency),
+      equityInvested: roundForCurrency(equityAtPurchase + totalReno, currency),
+      debtAmount: roundForCurrency(debtAmount, currency),
+      loanRateAnnual: debtAmount > 0 ? p.bridgeLoanAnnualRate : undefined,
+      loanTermMonths: debtAmount > 0 ? months : undefined,
+      loanGraceMonths: debtAmount > 0 ? Math.max(0, months - 1) : undefined,
+      fixedMonthlyCosts: roundForCurrency(
+        p.monthlyHoldingCosts + monthlyBridgeInterest,
+        currency
+      ),
+      variableMarginRatio: Math.max(0.05, 1 - p.sellingCommissionPercent / 100),
     };
   }
 
   if (templateType === "operating_business") {
     const p = params as OperatingBusinessParams;
-    const months = Math.max(6, Math.min(60, Math.round(p.horizonMonths)));
-    const initialInvestment = p.initialCapex + p.workingCapital;
+    const months = Math.max(3, Math.min(60, Math.round(p.horizonMonths)));
+    const totalInitialCapex = p.initialCapex + p.workingCapital;
+    const debtAmount =
+      p.initialCapex * (Math.min(100, Math.max(0, p.financedCapexPercent || 0)) / 100);
+    const equityInitial = Math.max(0, totalInitialCapex - debtAmount);
+    const loanTerm = Math.max(12, Math.round(p.loanTermMonths || 60));
+    const loanGrace = Math.max(
+      0,
+      Math.min(loanTerm - 1, Math.round(p.loanGraceMonths || 0))
+    );
+
+    const debtSchedule =
+      debtAmount > 0
+        ? calculateDebtAmortization(
+            debtAmount,
+            p.annualLoanRate || 9.5,
+            loanTerm,
+            months,
+            loanGrace
+          )
+        : null;
 
     const mixItems =
       p.productMix && p.productMix.length > 0
@@ -477,20 +899,26 @@ export function generateCashflowPeriods(
       periodIndex: 0,
       label: formatPeriodLabel(startDate, 0),
       plannedInflow: 0,
-      plannedOutflow: roundForCurrency(initialInvestment, currency),
+      plannedOutflow: roundForCurrency(equityInitial, currency),
       actualInflow: null,
       actualOutflow: null,
       isCapex: true,
       status: "open",
-      notes: "CAPEX en equipamiento, adecuación y capital de trabajo inicial",
+      notes:
+        debtAmount > 0
+          ? "Aporte propio CAPEX y capital de trabajo (resto financiado con banco)"
+          : "CAPEX en equipamiento, adecuación y capital de trabajo inicial",
     });
 
     for (let m = 1; m <= months; m++) {
-      const revenue =
-        p.initialMonthlyRevenue *
-        Math.pow(1 + p.monthlyGrowthPercent / 100, m - 1);
+      const rampFactor =
+        p.enableYear1Ramp === 1 && m <= 12 ? YEAR1_RAMP_WEIGHTS[m - 1] : 1.0;
+      const growthFactor = Math.pow(1 + p.monthlyGrowthPercent / 100, m - 1);
+      const revenue = p.initialMonthlyRevenue * growthFactor * rampFactor;
       const variableCost = revenue * (effectiveVarCostPct / 100);
-      const totalOutflow = variableCost + p.fixedMonthlyOpex;
+      const debtRow = debtSchedule?.rows[m - 1];
+      const periodDebtService = debtRow ? debtRow.payment : 0;
+      const totalOutflow = variableCost + p.fixedMonthlyOpex + periodDebtService;
 
       periods.push({
         id: `${idPrefix}-m${m}`,
@@ -502,22 +930,37 @@ export function generateCashflowPeriods(
         actualOutflow: null,
         isCapex: false,
         status: "open",
-        notes: `Operación Mes ${m} (margen ponderado ${mixSummary.weightedGrossMarginPercent.toFixed(1)}%)`,
+        notes:
+          rampFactor < 1
+            ? `Rampa Año 1 (${Math.round(rampFactor * 100)}%) · margen ponderado ${mixSummary.weightedGrossMarginPercent.toFixed(1)}%`
+            : `Operación Mes ${m} (margen ponderado ${mixSummary.weightedGrossMarginPercent.toFixed(1)}%)`,
       });
     }
 
     return {
       periods,
-      equityInvested: roundForCurrency(initialInvestment, currency),
-      fixedMonthlyCosts: roundForCurrency(p.fixedMonthlyOpex, currency),
+      propertyValue: roundForCurrency(totalInitialCapex, currency),
+      equityInvested: roundForCurrency(equityInitial, currency),
+      debtAmount: roundForCurrency(debtAmount, currency),
+      loanRateAnnual: debtAmount > 0 ? p.annualLoanRate || 9.5 : undefined,
+      loanTermMonths: debtAmount > 0 ? loanTerm : undefined,
+      loanGraceMonths: debtAmount > 0 ? loanGrace : undefined,
+      fixedMonthlyCosts: roundForCurrency(
+        p.fixedMonthlyOpex + (debtSchedule?.monthlyPayment ?? 0),
+        currency
+      ),
       variableMarginRatio: mixSummary.weightedMarginRatio,
+      monthlyDebtService: roundForCurrency(
+        debtSchedule?.monthlyPayment ?? 0,
+        currency
+      ),
       productMix: mixItems,
     };
   }
 
   // financial_investment
   const p = params as FinancialInvestmentParams;
-  const months = Math.max(6, Math.min(120, Math.round(p.horizonMonths)));
+  const months = Math.max(3, Math.min(120, Math.round(p.horizonMonths)));
   const monthlyRate = Math.pow(1 + p.expectedAnnualTeaPercent / 100, 1 / 12) - 1;
   const payoutMode: FinancialPayoutMode = p.payoutMode ?? "compound_maturity";
 
@@ -539,7 +982,6 @@ export function generateCashflowPeriods(
 
   for (let m = 1; m <= months; m++) {
     const isFinal = m === months;
-    // Periodic contributions occur on months 1..(months - 1) so the final maturity month is a clean redemption
     const contribution = isFinal ? 0 : p.monthlyContribution;
     totalContributions += contribution;
 
@@ -565,7 +1007,6 @@ export function generateCashflowPeriods(
             : "Cobro mensual de intereses / cupón",
       });
     } else {
-      // compound_maturity
       portfolioBalance = portfolioBalance * (1 + monthlyRate) + contribution;
       periods.push({
         id: `${idPrefix}-m${m}`,
@@ -605,6 +1046,7 @@ export function createProjectFromTemplate(input: {
   startDate: string;
   discountRateAnnual: number;
   inflationRateAnnual?: number;
+  benchmarkRateAnnual?: number;
   params: AnyTemplateParams;
   timestamp?: string;
 }): InvestmentProject {
@@ -639,6 +1081,7 @@ export function createProjectFromTemplate(input: {
     discountRateAnnual: input.discountRateAnnual,
     inflationRateAnnual:
       input.inflationRateAnnual ?? countryCfg.defaultInflationRate,
+    benchmarkRateAnnual: input.benchmarkRateAnnual ?? 6.5,
     taxRateReference: countryCfg.incomeTaxRate,
     vatRateReference: countryCfg.vatRate,
     applyIncomeTax: false,
@@ -647,6 +1090,7 @@ export function createProjectFromTemplate(input: {
     debtAmount: generated.debtAmount,
     loanRateAnnual: generated.loanRateAnnual,
     loanTermMonths: generated.loanTermMonths,
+    loanGraceMonths: generated.loanGraceMonths,
     fixedMonthlyCosts: generated.fixedMonthlyCosts,
     variableMarginRatio: generated.variableMarginRatio,
     productMix: generated.productMix,

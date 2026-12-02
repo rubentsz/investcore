@@ -1,16 +1,19 @@
 "use client";
 
-import React, { useMemo } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ArrowRight,
   Building2,
+  CheckCircle2,
+  Download,
   GitCompareArrows,
   Globe2,
   Plus,
   RotateCcw,
   TrendingDown,
   TrendingUp,
+  Upload,
 } from "lucide-react";
 import { useInvestCore } from "@/context/InvestCoreContext";
 import { evaluateProject } from "@/lib/finance-engine";
@@ -23,6 +26,10 @@ import {
   resolveDisplayCurrency,
 } from "@/lib/currency";
 import { TEMPLATE_CATALOG } from "@/lib/templates";
+import {
+  exportProjectsJson,
+  parseImportedProjectsJson,
+} from "@/lib/storage";
 import { FinanceTerm } from "@/components/FinanceTerm";
 
 export default function DashboardPage() {
@@ -30,8 +37,54 @@ export default function DashboardPage() {
     projects,
     displayCurrency: displayMode,
     exchangeRates,
+    addProject,
     resetDemoData,
   } = useInvestCore();
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [importFeedback, setImportFeedback] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
+
+  const handleExportJson = () => {
+    exportProjectsJson(
+      projects,
+      `investcore-portafolio-${new Date().toISOString().slice(0, 10)}.json`
+    );
+  };
+
+  const handleImportJsonFile = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const { projects: imported, error } = parseImportedProjectsJson(text);
+      if (error || imported.length === 0) {
+        setImportFeedback({
+          type: "error",
+          text: error ?? "No se pudieron importar proyectos desde el archivo.",
+        });
+        return;
+      }
+      for (const proj of imported) {
+        addProject(proj);
+      }
+      setImportFeedback({
+        type: "success",
+        text: `Se ${imported.length === 1 ? "importó 1 proyecto" : `importaron ${imported.length} proyectos`} correctamente al portafolio.`,
+      });
+      setTimeout(() => setImportFeedback(null), 5000);
+    } catch {
+      setImportFeedback({
+        type: "error",
+        text: "Ocurrió un error al leer el archivo seleccionado.",
+      });
+    }
+  };
 
   // For portfolio aggregate totals, normalize to USD if mode is ORIGINAL, else selected display currency
   const portfolioCurrency = displayMode === "ORIGINAL" ? "USD" : displayMode;
@@ -119,6 +172,35 @@ export default function DashboardPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".json,application/json"
+            className="hidden"
+            onChange={handleImportJsonFile}
+            aria-label="Importar respaldo JSON"
+          />
+
+          <button
+            type="button"
+            onClick={handleExportJson}
+            title="Descargar respaldo portable JSON de todo el portafolio"
+            className="inline-flex items-center gap-1.5 rounded-md border border-[#E5E7EB] bg-white px-2.5 py-2 text-xs font-medium text-zinc-600 hover:bg-[#FAFAFA] hover:text-zinc-900 transition-colors"
+          >
+            <Download className="h-3.5 w-3.5 text-zinc-400" />
+            Backup JSON
+          </button>
+
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            title="Importar uno o varios proyectos desde archivo JSON"
+            className="inline-flex items-center gap-1.5 rounded-md border border-[#E5E7EB] bg-white px-2.5 py-2 text-xs font-medium text-zinc-600 hover:bg-[#FAFAFA] hover:text-zinc-900 transition-colors"
+          >
+            <Upload className="h-3.5 w-3.5 text-zinc-400" />
+            Importar JSON
+          </button>
+
           <button
             type="button"
             onClick={() => {
@@ -131,10 +213,10 @@ export default function DashboardPage() {
                 resetDemoData();
               }
             }}
-            className="inline-flex items-center gap-1.5 rounded-md border border-[#E5E7EB] bg-white px-3 py-2 text-xs font-medium text-zinc-600 hover:bg-[#FAFAFA] hover:text-zinc-900 transition-colors"
+            className="inline-flex items-center gap-1.5 rounded-md border border-[#E5E7EB] bg-white px-2.5 py-2 text-xs font-medium text-zinc-600 hover:bg-[#FAFAFA] hover:text-zinc-900 transition-colors"
           >
             <RotateCcw className="h-3.5 w-3.5 text-zinc-400" />
-            Restablecer Demo
+            Demo
           </button>
 
           <Link
@@ -154,6 +236,29 @@ export default function DashboardPage() {
           </Link>
         </div>
       </div>
+
+      {importFeedback && (
+        <div
+          role="status"
+          className={`flex items-center justify-between gap-2 rounded-lg border px-4 py-2.5 text-xs font-medium ${
+            importFeedback.type === "success"
+              ? "border-emerald-200 bg-emerald-50/50 text-[#10B981]"
+              : "border-red-200 bg-red-50/50 text-[#EF4444]"
+          }`}
+        >
+          <span className="flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            {importFeedback.text}
+          </span>
+          <button
+            type="button"
+            onClick={() => setImportFeedback(null)}
+            className="text-[11px] underline"
+          >
+            Cerrar
+          </button>
+        </div>
+      )}
 
       {/* Consolidated Portfolio KPIs */}
       <section aria-label="Resumen consolidado del portafolio">

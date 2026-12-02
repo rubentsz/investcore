@@ -70,7 +70,16 @@ const DISPLAY_OPTIONS: Array<{ value: DisplayCurrencyMode; label: string }> = [
   { value: "PYG", label: "PYG" },
 ];
 
-const EDITABLE_FX_CURRENCIES: CurrencyCode[] = ["PYG", "EUR", "BRL", "ARS"];
+const EDITABLE_FX_CURRENCIES: CurrencyCode[] = [
+  "PYG",
+  "EUR",
+  "BRL",
+  "ARS",
+  "MXN",
+  "COP",
+  "CLP",
+  "UYU",
+];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -353,7 +362,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     </button>
                   </div>
 
-                  <div className="mt-3 space-y-2.5">
+                  <div className="mt-3 max-h-72 space-y-2.5 overflow-y-auto investcore-scroll pr-1">
                     {EDITABLE_FX_CURRENCIES.map((code) => (
                       <label
                         key={code}
@@ -369,7 +378,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                         </span>
                         <NumericInput
                           value={exchangeRates[code]}
-                          decimals={code === "PYG" || code === "ARS" ? 0 : 4}
+                          decimals={
+                            code === "PYG" ||
+                            code === "ARS" ||
+                            code === "COP" ||
+                            code === "CLP"
+                              ? 0
+                              : 4
+                          }
                           min={0.0001}
                           onChange={(val) => {
                             if (val > 0) updateExchangeRate(code, val);

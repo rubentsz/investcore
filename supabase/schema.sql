@@ -15,15 +15,18 @@ create table if not exists public.projects (
     template_type in (
       'real_estate_dev',
       'rental_property',
+      'short_term_rental',
+      'fix_and_flip',
       'operating_business',
       'financial_investment'
     )
   ),
-  country text not null check (country in ('PY', 'US', 'ES', 'BR', 'AR')),
-  currency text not null check (currency in ('PYG', 'USD', 'EUR', 'BRL', 'ARS')),
+  country text not null check (country in ('PY', 'US', 'ES', 'BR', 'AR', 'MX', 'CO', 'CL', 'UY')),
+  currency text not null check (currency in ('PYG', 'USD', 'EUR', 'BRL', 'ARS', 'MXN', 'COP', 'CLP', 'UYU')),
   start_date text not null, -- Format: YYYY-MM
   discount_rate_annual numeric(8, 4) not null default 12.0000,
   inflation_rate_annual numeric(8, 4),
+  benchmark_rate_annual numeric(8, 4),
   tax_rate_reference numeric(8, 4) not null default 10.0000,
   vat_rate_reference numeric(8, 4) not null default 10.0000,
   apply_income_tax boolean not null default false,
@@ -32,6 +35,7 @@ create table if not exists public.projects (
   debt_amount numeric(18, 2),
   loan_rate_annual numeric(8, 4),
   loan_term_months integer,
+  loan_grace_months integer default 0,
   fixed_monthly_costs numeric(18, 2),
   variable_margin_ratio numeric(8, 6),
   product_mix jsonb,
@@ -61,7 +65,7 @@ create table if not exists public.cashflow_periods (
 
 -- 3. Exchange rates table (Base USD = 1.0)
 create table if not exists public.exchange_rates (
-  currency text primary key check (currency in ('PYG', 'USD', 'EUR', 'BRL', 'ARS')),
+  currency text primary key check (currency in ('PYG', 'USD', 'EUR', 'BRL', 'ARS', 'MXN', 'COP', 'CLP', 'UYU')),
   rate_per_usd numeric(18, 6) not null check (rate_per_usd > 0),
   updated_at timestamptz not null default now()
 );
@@ -71,7 +75,11 @@ insert into public.exchange_rates (currency, rate_per_usd) values
   ('PYG', 7850.000000),
   ('EUR', 0.920000),
   ('BRL', 5.850000),
-  ('ARS', 1050.000000)
+  ('ARS', 1050.000000),
+  ('MXN', 18.200000),
+  ('COP', 4150.000000),
+  ('CLP', 945.000000),
+  ('UYU', 40.500000)
 on conflict (currency) do nothing;
 
 -- 4. Indexes for fast portfolio & period lookups

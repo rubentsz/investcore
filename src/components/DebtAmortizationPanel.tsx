@@ -51,14 +51,22 @@ export function DebtAmortizationPanel({
     project.loanRateAnnual ?? Number(project.templateParams.annualLoanRate ?? 7.5);
   const loanTerm =
     project.loanTermMonths ?? Number(project.templateParams.loanTermMonths ?? 180);
+  const loanGrace =
+    project.loanGraceMonths ?? Number(project.templateParams.loanGraceMonths ?? 0);
   const horizonMonths = Math.max(1, project.periods.length - 1);
 
   const schedule = useMemo(
     () =>
       debtAmount > 0
-        ? calculateDebtAmortization(debtAmount, loanRate, loanTerm, horizonMonths)
+        ? calculateDebtAmortization(
+            debtAmount,
+            loanRate,
+            loanTerm,
+            horizonMonths,
+            loanGrace
+          )
         : null,
-    [debtAmount, loanRate, loanTerm, horizonMonths]
+    [debtAmount, loanRate, loanTerm, horizonMonths, loanGrace]
   );
 
   const conv = (amount: number) =>
@@ -100,6 +108,7 @@ export function DebtAmortizationPanel({
   const exportDebtCsv = () => {
     const headers = [
       "Mes",
+      "Tipo",
       `Saldo Inicial (${displayCurrency})`,
       `Cuota Total (${displayCurrency})`,
       `Interes (${displayCurrency})`,
@@ -108,11 +117,16 @@ export function DebtAmortizationPanel({
     ];
     const fmt = (n: number) => {
       const c = conv(n);
-      return displayCurrency === "PYG" ? String(Math.round(c)) : c.toFixed(2);
+      return displayCurrency === "PYG" ||
+        displayCurrency === "COP" ||
+        displayCurrency === "CLP"
+        ? String(Math.round(c))
+        : c.toFixed(2);
     };
     const rows = schedule.rows.map((r) =>
       [
         r.month,
+        r.isGrace ? "Gracia (Solo Interes)" : "Amortizacion",
         fmt(r.openingBalance),
         fmt(r.payment),
         fmt(r.interest),
@@ -156,7 +170,9 @@ export function DebtAmortizationPanel({
             {formatCurrency(conv(schedule.monthlyPayment), displayCurrency)}
           </div>
           <div className="text-[10px] text-zinc-400">
-            Sistema Francés ({schedule.termMonths} cuotas)
+            {schedule.graceMonths > 0
+              ? `${schedule.graceMonths}m gracia (${formatCurrency(conv(schedule.monthlyGraceInterest), displayCurrency)}/m) + ${schedule.termMonths - schedule.graceMonths} cuotas`
+              : `Sistema Francés (${schedule.termMonths} cuotas)`}
           </div>
         </div>
 
@@ -333,6 +349,11 @@ export function DebtAmortizationPanel({
                 >
                   <td className="px-4 py-2 tabular-nums text-zinc-700">
                     Mes {row.month}
+                    {row.isGrace && (
+                      <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-semibold text-amber-800">
+                        Gracia
+                      </span>
+                    )}
                     {row.month === horizonMonths && (
                       <span className="ml-1.5 rounded bg-blue-100 px-1.5 py-0.5 text-[9px] font-semibold text-[#2563EB]">
                         Horizonte

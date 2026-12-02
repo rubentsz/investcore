@@ -152,6 +152,7 @@ export function buildSeedProjects(): InvestmentProject[] {
       financedPercent: 0,
       annualLoanRate: 6.8,
       loanTermMonths: 180,
+      loanGraceMonths: 0,
       monthlyRent: 2_350,
       annualVacancyPercent: 5,
       monthlyOpex: 540,

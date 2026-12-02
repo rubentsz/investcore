@@ -293,6 +293,66 @@ export const GLOSSARY_TERMS: GlossaryTerm[] = [
     example:
       "Con 8% de retorno preferente y 20% de promote al desarrollador, los inversores cobran primero su capital + 8% anual y el excedente se reparte 20% al GP y 80% a prorrata.",
   },
+  {
+    id: "tirm",
+    term: "Tasa Interna de Retorno Modificada",
+    acronym: "TIRM / MIRR",
+    category: "Rentabilidad",
+    shortDefinition:
+      "Versión corregida de la TIR que descuenta flujos negativos al costo de financiamiento y reinvierte los positivos a la tasa WACC.",
+    detailedExplanation:
+      "La TIR tradicional asume que todos los flujos intermedios se reinvierten a la misma TIR (poco realista cuando la TIR es muy alta) y puede presentar múltiples raíces cuando el proyecto tiene varios cambios de signo. La TIRM elimina esas distorsiones entregando una única tasa anualizada robusta.",
+    formula: "TIRM = (VF Flujos Positivos al WACC / VP Flujos Negativos al Costo Deuda)^(1/N) - 1",
+    interpretationRule:
+      "En proyectos con financiamiento elevado o varios aportes negativos intermedios, la TIRM ofrece una lectura más conservadora y realista que la TIR simple.",
+    example:
+      "Si una obra apalancada arroja TIR de 68% pero TIRM de 28,4% con WACC de 12%, la TIRM refleja mejor el rendimiento real compuesto del capital.",
+  },
+  {
+    id: "dscr",
+    term: "Ratio de Cobertura del Servicio de Deuda",
+    acronym: "DSCR",
+    category: "Riesgo y Valoración",
+    shortDefinition:
+      "Mide cuántas veces el flujo operativo (EBITDA / NOI) alcanza para pagar la cuota total del préstamo (interés + capital).",
+    detailedExplanation:
+      "Es el indicador principal que evalúan los bancos antes de aprobar financiamiento de proyectos o hipotecas comerciales. Un DSCR menor a 1,0x indica que el proyecto no genera caja suficiente para pagar la cuota mensual sin aportes adicionales.",
+    formula: "DSCR = EBITDA (o NOI) del Período / (Intereses + Amortización de Capital)",
+    interpretationRule:
+      "Los bancos exigen habitualmente DSCR ≥ 1,25x como colchón mínimo de seguridad. Por debajo de 1,0x existe riesgo directo de estrés de liquidez.",
+    example:
+      "Si un negocio genera US$ 15.000 de EBITDA mensual y su cuota bancaria es US$ 10.000, su DSCR es 1,50x (cobertura bancaria saludable).",
+  },
+  {
+    id: "margen-seguridad",
+    term: "Margen de Seguridad",
+    acronym: "Margen Seg.",
+    category: "Riesgo y Valoración",
+    shortDefinition:
+      "Porcentaje en que pueden caer las ventas actuales antes de tocar el Punto de Equilibrio y entrar en zona de pérdida.",
+    detailedExplanation:
+      "Cuantifica el colchón comercial del negocio o inmueble respecto a cada nivel de equilibrio (operativo, contable, caja/deuda e inversión VAN = 0). Permite detectar de un vistazo cuán vulnerable es el proyecto ante caídas de demanda o vacancia.",
+    formula: "Margen de Seguridad (%) = (Ventas Actuales - Punto de Equilibrio) / Ventas Actuales",
+    interpretationRule:
+      "Un margen de seguridad superior al 25%–30% brinda holgura operativa; si es negativo, las ventas proyectadas no alcanzan para cubrir ese nivel de equilibrio.",
+    example:
+      "Si vendes US$ 35.000/mes y tu punto de equilibrio operativo es US$ 14.000/mes, tienes un Margen de Seguridad de +60%.",
+  },
+  {
+    id: "tir-economica",
+    term: "TIR Económica (Sin Deuda) vs. Financiera",
+    acronym: "TIR Econ.",
+    category: "Rentabilidad",
+    shortDefinition:
+      "Rentabilidad intrínseca pura del activo o negocio asumiendo 100% capital propio, separada del efecto del apalancamiento bancario.",
+    detailedExplanation:
+      "Permite verificar si el negocio es bueno por sí mismo antes de tomar deuda. Si la TIR Económica supera el costo de la deuda bancaria, el apalancamiento es positivo y eleva la TIR Financiera del capital propio; si es menor, la deuda destruye valor.",
+    formula: "Apalancamiento Positivo  ⇔  TIR Económica (sin deuda) > Tasa del Préstamo",
+    interpretationRule:
+      "Nunca apalanques un proyecto cuya TIR Económica sea inferior a la tasa de interés bancaria, ya que amplificará las pérdidas.",
+    example:
+      "Un alquiler con TIR Económica de 9,2% financiado al 6,8% eleva la TIR Financiera del equity a 14,5% gracias al apalancamiento positivo.",
+  },
 ];
 
 export const GLOSSARY_MAP: Record<string, GlossaryTerm> = Object.fromEntries(

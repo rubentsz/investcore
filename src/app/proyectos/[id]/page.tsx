@@ -9,11 +9,17 @@ import {
   ArrowUpRight,
   Building2,
   Calendar,
+  Check,
   Copy,
+  Download,
+  FileSpreadsheet,
   FileText,
   Globe2,
   Layers,
+  Pencil,
   Percent,
+  Scale,
+  Share2,
   SlidersHorizontal,
   TableProperties,
   Trash2,
@@ -35,6 +41,11 @@ import {
   resolveDisplayCurrency,
 } from "@/lib/currency";
 import { TEMPLATE_CATALOG, getDefaultProductMix } from "@/lib/templates";
+import { exportProjectExcelWorkbook } from "@/lib/excel-export";
+import {
+  encodeProjectToShareParam,
+  exportProjectsJson,
+} from "@/lib/storage";
 import { FinanceTerm } from "@/components/FinanceTerm";
 import { ProjectCharts } from "@/components/ProjectCharts";
 import { ExecutionTable } from "@/components/ExecutionTable";
@@ -43,9 +54,13 @@ import { MonteCarloPanel } from "@/components/MonteCarloPanel";
 import { ProductMixEditor } from "@/components/ProductMixEditor";
 import { CapTablePanel } from "@/components/CapTablePanel";
 import { DebtAmortizationPanel } from "@/components/DebtAmortizationPanel";
+import { BreakEvenPanel } from "@/components/BreakEvenPanel";
+import { MoneyFlowSankey } from "@/components/MoneyFlowSankey";
+import { ExecutiveSummaryPanel } from "@/components/ExecutiveSummaryPanel";
+import { EditProjectDrawer } from "@/components/EditProjectDrawer";
 import { NumericInput } from "@/components/NumericInput";
 
-type ProjectDetailTab = "execution" | "scenarios" | "structure";
+type ProjectDetailTab = "execution" | "diagnostics" | "scenarios" | "structure";
 
 function ProjectDetailContent() {
   const params = useParams<{ id: string }>();
@@ -64,6 +79,8 @@ function ProjectDetailContent() {
 
   const [activeTab, setActiveTab] = useState<ProjectDetailTab>("execution");
   const [showAssumptions, setShowAssumptions] = useState(false);
+  const [editDrawerOpen, setEditDrawerOpen] = useState(false);
+  const [shareCopied, setShareCopied] = useState(false);
   const [mixAppliedBanner, setMixAppliedBanner] = useState(false);
 
   const project = getProjectById(params.id);
@@ -160,6 +177,36 @@ function ProjectDetailContent() {
     }
   };
 
+  const handleExportExcel = () => {
+    exportProjectExcelWorkbook(
+      project,
+      evaluation,
+      activeCurrency,
+      exchangeRates
+    );
+  };
+
+  const handleExportJson = () => {
+    const slug = project.name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/(^-|-$)/g, "");
+    exportProjectsJson([project], `investcore-${slug}.json`);
+  };
+
+  const handleShareLink = async () => {
+    if (typeof window === "undefined") return;
+    const encoded = encodeProjectToShareParam(project);
+    const shareUrl = `${window.location.origin}/compartido?p=${encoded}`;
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setShareCopied(true);
+      setTimeout(() => setShareCopied(false), 2600);
+    } catch {
+      window.prompt("Copia este enlace compartible:", shareUrl);
+    }
+  };
+
   const handleProductMixChange = (nextMix: ProductMixItem[]) => {
     const summary = calculateProductMixSummary(nextMix);
     setMixAppliedBanner(false);
@@ -188,7 +235,7 @@ function ProjectDetailContent() {
           return period;
         }
         const nextOutflow =
-          p.currency === "PYG"
+          p.currency === "PYG" || p.currency === "COP" || p.currency === "CLP"
             ? Math.round(period.plannedInflow * varCostRatio + fixedCosts)
             : Math.round(
                 (period.plannedInflow * varCostRatio + fixedCosts) * 100
@@ -248,7 +295,18 @@ function ProjectDetailContent() {
         </div>
 
         {/* Action Toolbar */}
-        <div className="no-print flex flex-wrap items-center gap-2 shrink-0">
+        <div className="no-print flex flex-wrap items-center gap-1.5 shrink-0">
+          {/* Edit Project Drawer */}
+          <button
+            type="button"
+            onClick={() => setEditDrawerOpen(true)}
+            title="Editar nombre, tasas, benchmark y parámetros de deuda sin perder datos reales"
+            className="inline-flex items-center gap-1.5 rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-[#FAFAFA] transition-colors"
+          >
+            <Pencil className="h-3.5 w-3.5 text-zinc-500" />
+            Editar
+          </button>
+
           {/* Before / After Tax Toggle */}
           <button
             type="button"
@@ -263,7 +321,7 @@ function ProjectDetailContent() {
             <Percent className="h-3.5 w-3.5" />
             {project.applyIncomeTax
               ? `d/Imp. (${project.taxRateReference}%)`
-              : "Antes de Imp."}
+              : "Pre-Tax"}
           </button>
 
           <button
@@ -276,17 +334,45 @@ function ProjectDetailContent() {
             }`}
           >
             <SlidersHorizontal className="h-3.5 w-3.5" />
-            Supuestos ({project.discountRateAnnual}%)
+            WACC ({project.discountRateAnnual}%)
           </button>
 
           <button
             type="button"
-            onClick={handleDuplicate}
-            title="Clonar proyecto para crear variante What-If"
+            onClick={handleExportExcel}
+            title="Descargar libro Excel (.xlsx) multi-hoja (KPIs, Flujos, Equilibrio, Mix, Deuda y Socios)"
             className="inline-flex items-center gap-1.5 rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-[#FAFAFA] transition-colors"
           >
-            <Copy className="h-3.5 w-3.5 text-zinc-500" />
-            Duplicar
+            <FileSpreadsheet className="h-3.5 w-3.5 text-[#10B981]" />
+            Excel
+          </button>
+
+          <button
+            type="button"
+            onClick={handleShareLink}
+            title="Copiar enlace compartible en modo solo lectura"
+            className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+              shareCopied
+                ? "border-emerald-200 bg-emerald-50 text-[#10B981]"
+                : "border-[#E5E7EB] bg-white text-zinc-700 hover:bg-[#FAFAFA]"
+            }`}
+          >
+            {shareCopied ? (
+              <Check className="h-3.5 w-3.5" />
+            ) : (
+              <Share2 className="h-3.5 w-3.5 text-[#2563EB]" />
+            )}
+            {shareCopied ? "Enlace copiado" : "Compartir"}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleExportJson}
+            title="Exportar respaldo JSON de este proyecto"
+            className="inline-flex items-center gap-1.5 rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-[#FAFAFA] transition-colors"
+          >
+            <Download className="h-3.5 w-3.5 text-zinc-500" />
+            JSON
           </button>
 
           <button
@@ -297,6 +383,16 @@ function ProjectDetailContent() {
           >
             <FileText className="h-3.5 w-3.5 text-zinc-500" />
             PDF
+          </button>
+
+          <button
+            type="button"
+            onClick={handleDuplicate}
+            title="Clonar proyecto para crear variante What-If"
+            className="inline-flex items-center gap-1.5 rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-[#FAFAFA] transition-colors"
+          >
+            <Copy className="h-3.5 w-3.5 text-zinc-500" />
+            Duplicar
           </button>
 
           <Link
@@ -602,6 +698,21 @@ function ProjectDetailContent() {
                 {formatPercent(evaluation.baselineIRRAnnual)}
               </span>
             </div>
+            {evaluation.forecastMIRRAnnual !== null && (
+              <div className="mt-0.5 flex items-center justify-between text-[11px] text-zinc-500">
+                <span className="inline-flex items-center gap-1">
+                  <FinanceTerm termKey="tirm" label="TIRM" showIcon={false} />
+                  {evaluation.hasMultipleSignChanges && (
+                    <span className="rounded bg-amber-100 px-1 py-0.2 text-[9px] font-semibold text-amber-800">
+                      Rec.
+                    </span>
+                  )}
+                </span>
+                <span className="tabular-nums font-medium text-zinc-700">
+                  {formatPercent(evaluation.forecastMIRRAnnual)}
+                </span>
+              </div>
+            )}
           </div>
 
           <div className="mt-3 flex items-center justify-between border-t border-[#E5E7EB] pt-2.5 text-[11px]">
@@ -717,6 +828,50 @@ function ProjectDetailContent() {
             Anualizado: {formatPercent(evaluation.forecastAnnualizedROI)}
           </div>
         </div>
+
+        {evaluation.dscrMin !== null && (
+          <div className="space-y-0.5">
+            <div className="text-[11px] font-medium text-zinc-500">
+              <FinanceTerm termKey="dscr" label="DSCR Bancario" />
+            </div>
+            <div
+              className={`text-sm font-semibold tabular-nums ${
+                evaluation.dscrMin >= 1.25
+                  ? "text-[#10B981]"
+                  : "text-[#EF4444]"
+              }`}
+            >
+              {evaluation.dscrMin.toFixed(2)}x mín.
+            </div>
+            <div className="text-[10px] tabular-nums text-zinc-400">
+              Prom.:{" "}
+              {evaluation.dscrAvg !== null
+                ? `${evaluation.dscrAvg.toFixed(2)}x`
+                : "—"}{" "}
+              (meta ≥ 1.25x)
+            </div>
+          </div>
+        )}
+
+        {hasDebt && evaluation.unleveredIRRAnnual !== null && (
+          <div className="space-y-0.5">
+            <div className="text-[11px] font-medium text-zinc-500">
+              <FinanceTerm termKey="tir-economica" label="TIR Económica" />
+            </div>
+            <div className="text-sm font-semibold tabular-nums text-zinc-900">
+              {formatPercent(evaluation.unleveredIRRAnnual)}
+            </div>
+            <div className="text-[10px] tabular-nums text-zinc-400">
+              Sin deuda (VAN{" "}
+              {formatCurrency(
+                conv(evaluation.unleveredNPV ?? 0),
+                activeCurrency,
+                { compact: true, signed: true }
+              )}
+              )
+            </div>
+          </div>
+        )}
 
         {evaluation.capRate !== null && (
           <div className="space-y-0.5">
@@ -853,7 +1008,7 @@ function ProjectDetailContent() {
 
       {/* Minimalist Section Tabs */}
       <div
-        className="no-print flex items-center gap-1 border-b border-[#E5E7EB]"
+        className="no-print flex items-center gap-1 overflow-x-auto border-b border-[#E5E7EB]"
         role="tablist"
         aria-label="Vistas del proyecto"
       >
@@ -863,6 +1018,11 @@ function ProjectDetailContent() {
               id: "execution",
               label: "Ejecución Real",
               icon: TableProperties,
+            },
+            {
+              id: "diagnostics",
+              label: "Equilibrio y Flujos (Sankey)",
+              icon: Scale,
             },
             {
               id: "scenarios",
@@ -892,7 +1052,7 @@ function ProjectDetailContent() {
               role="tab"
               aria-selected={active}
               onClick={() => setActiveTab(tab.id)}
-              className={`-mb-px inline-flex items-center gap-1.5 border-b-2 px-3.5 py-2.5 text-xs font-medium transition-colors ${
+              className={`-mb-px inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3.5 py-2.5 text-xs font-medium transition-colors ${
                 active
                   ? "border-[#2563EB] text-zinc-950"
                   : "border-transparent text-zinc-500 hover:border-zinc-300 hover:text-zinc-900"
@@ -935,7 +1095,33 @@ function ProjectDetailContent() {
         </div>
       )}
 
-      {/* Tab 2: Scenarios, 5x5 Sensitivity Matrix & Monte Carlo */}
+      {/* Tab 2: 4-Level Break-Even, Money Flow Sankey, Executive Verdict & Benchmark */}
+      {activeTab === "diagnostics" && (
+        <div className="space-y-6">
+          <ExecutiveSummaryPanel
+            project={project}
+            evaluation={evaluation}
+            displayCurrency={activeCurrency}
+            exchangeRates={exchangeRates}
+          />
+
+          <BreakEvenPanel
+            project={project}
+            evaluation={evaluation}
+            displayCurrency={activeCurrency}
+            exchangeRates={exchangeRates}
+          />
+
+          <MoneyFlowSankey
+            project={project}
+            evaluation={evaluation}
+            displayCurrency={activeCurrency}
+            exchangeRates={exchangeRates}
+          />
+        </div>
+      )}
+
+      {/* Tab 3: Scenarios, 5x5 Sensitivity Matrix & Monte Carlo */}
       {activeTab === "scenarios" && (
         <div className="space-y-6">
           <ScenarioAnalysisPanel
@@ -952,7 +1138,7 @@ function ProjectDetailContent() {
         </div>
       )}
 
-      {/* Tab 3: Structure (Cap Table Waterfall + Product Mix + French Debt Amortization) */}
+      {/* Tab 4: Structure (Cap Table Waterfall + Product Mix + French Debt Amortization) */}
       {activeTab === "structure" && (
         <div className="space-y-6">
           <CapTablePanel
@@ -991,6 +1177,15 @@ function ProjectDetailContent() {
           />
         </div>
       )}
+
+      {/* Live Edit Project Slide-Over Drawer */}
+      <EditProjectDrawer
+        key={`${project.id}-${project.updatedAt}-${editDrawerOpen ? "open" : "closed"}`}
+        project={project}
+        open={editDrawerOpen}
+        onClose={() => setEditDrawerOpen(false)}
+        onSave={(updated) => updateProject(project.id, () => updated)}
+      />
     </div>
   );
 }

@@ -7,11 +7,14 @@ import {
   ArrowRight,
   Building2,
   Check,
+  Hammer,
   Home,
+  KeyRound,
   Landmark,
   Store,
 } from "lucide-react";
 import type {
+  BusinessSectorPreset,
   CountryCode,
   CurrencyCode,
   FinancialPayoutMode,
@@ -29,12 +32,16 @@ import {
 } from "@/lib/currency";
 import {
   type AnyTemplateParams,
+  BUSINESS_SECTOR_PRESETS,
   type DisbursementCurve,
   type FinancialInvestmentParams,
+  type FixAndFlipParams,
   type OperatingBusinessParams,
   type RealEstateDevParams,
   type RentalPropertyParams,
+  type ShortTermRentalParams,
   TEMPLATE_CATALOG,
+  buildOperatingBusinessPresetParams,
   createProjectFromTemplate,
   getDefaultTemplateParams,
 } from "@/lib/templates";
@@ -52,6 +59,8 @@ const TEMPLATE_ICONS: Record<
 > = {
   real_estate_dev: Building2,
   rental_property: Home,
+  short_term_rental: KeyRound,
+  fix_and_flip: Hammer,
   operating_business: Store,
   financial_investment: Landmark,
 };
@@ -62,6 +71,10 @@ function getDefaultName(templateType: ProjectTemplateType): string {
       return "Desarrollo Residencial Nuevo";
     case "rental_property":
       return "Departamento de Renta";
+    case "short_term_rental":
+      return "Unidad Airbnb / Renta Temporal";
+    case "fix_and_flip":
+      return "Operación Fix & Flip Residencial";
     case "operating_business":
       return "Unidad Comercial / Operativa";
     case "financial_investment":
@@ -117,6 +130,7 @@ export default function NewProjectPage() {
   const [inflationRateAnnual, setInflationRateAnnual] = useState<number>(
     COUNTRIES.PY.defaultInflationRate
   );
+  const [benchmarkRateAnnual, setBenchmarkRateAnnual] = useState<number>(6.5);
   const [params, setParams] = useState<AnyTemplateParams>(() =>
     getDefaultTemplateParams("real_estate_dev", "PYG")
   );
@@ -181,6 +195,11 @@ export default function NewProjectPage() {
     );
   };
 
+  const handleBusinessPresetSelect = (presetId: BusinessSectorPreset) => {
+    setFormError(null);
+    setParams(buildOperatingBusinessPresetParams(presetId, currency));
+  };
+
   const updateParam = (
     key: string,
     value: number | string | ProductMixItem[]
@@ -211,6 +230,7 @@ export default function NewProjectPage() {
       startDate,
       discountRateAnnual,
       inflationRateAnnual,
+      benchmarkRateAnnual,
       params,
     });
     const evaluation = evaluateProject(draftProject);
@@ -224,6 +244,7 @@ export default function NewProjectPage() {
     startDate,
     discountRateAnnual,
     inflationRateAnnual,
+    benchmarkRateAnnual,
     params,
   ]);
 
@@ -257,6 +278,26 @@ export default function NewProjectPage() {
       const p = params as RentalPropertyParams;
       if (p.horizonMonths < 3) {
         reportFormError("El horizonte de evaluación debe ser de al menos 3 meses.");
+        return;
+      }
+    } else if (templateType === "short_term_rental") {
+      const p = params as ShortTermRentalParams;
+      if (p.horizonMonths < 3) {
+        reportFormError("El horizonte de evaluación debe ser de al menos 3 meses.");
+        return;
+      }
+      if (p.adrNightly <= 0) {
+        reportFormError("La tarifa diaria promedio (ADR) debe ser mayor a 0.");
+        return;
+      }
+    } else if (templateType === "fix_and_flip") {
+      const p = params as FixAndFlipParams;
+      if (p.holdingMonths < 2) {
+        reportFormError("El plazo de remodelación y venta debe ser de al menos 2 meses.");
+        return;
+      }
+      if (p.purchasePrice <= 0 || p.targetSalePrice <= 0) {
+        reportFormError("El precio de compra y el precio objetivo de venta deben ser mayores a 0.");
         return;
       }
     } else if (templateType === "operating_business") {
@@ -300,6 +341,7 @@ export default function NewProjectPage() {
       startDate,
       discountRateAnnual,
       inflationRateAnnual,
+      benchmarkRateAnnual,
       params: finalParams,
       timestamp: new Date().toISOString(),
     });
@@ -321,18 +363,18 @@ export default function NewProjectPage() {
           Nuevo Proyecto de Inversión
         </h1>
         <p className="mt-1 text-xs text-zinc-500 sm:text-sm">
-          Selecciona una plantilla sectorial, configura país, moneda y mix de
-          productos, y genera automáticamente la curva mensual de flujos de Mes
-          0 a Mes N.
+          Selecciona una de las 6 plantillas sectoriales, configura país, moneda,
+          financiamiento o mix de productos, y genera la curva mensual de Mes 0 a
+          Mes N.
         </p>
       </div>
 
       {/* Step 1: Template Cards */}
       <section aria-label="Plantillas de inversión">
         <div className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-zinc-500">
-          1. Plantilla de Modelo Financiero
+          1. Plantilla de Modelo Financiero (6 Modelos)
         </div>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {TEMPLATE_CATALOG.map((tpl) => {
             const Icon = TEMPLATE_ICONS[tpl.type];
             const selected = templateType === tpl.type;
@@ -516,6 +558,24 @@ export default function NewProjectPage() {
                   className="w-full rounded-md border border-[#E5E7EB] bg-white px-3 py-2 text-xs text-zinc-900 focus:border-[#2563EB] focus:outline-none"
                 />
               </label>
+
+              <label className="block space-y-1 sm:col-span-2">
+                <span className="text-xs font-medium text-zinc-700">
+                  Tasa de Alternativa Pasiva / Benchmark Anual (%) —{" "}
+                  <span className="font-normal text-zinc-400">
+                    Para comparar contra plazo fijo / bonos del tesoro
+                  </span>
+                </span>
+                <NumericInput
+                  value={benchmarkRateAnnual}
+                  decimals={2}
+                  min={0}
+                  max={100}
+                  ariaLabel="Tasa de alternativa pasiva benchmark"
+                  onChange={setBenchmarkRateAnnual}
+                  className="w-full rounded-md border border-[#E5E7EB] bg-white px-3 py-2 text-xs text-zinc-900 focus:border-[#2563EB] focus:outline-none"
+                />
+              </label>
             </div>
 
             <div className="rounded-md border border-[#E5E7EB] bg-[#FAFAFA] px-3.5 py-2.5 text-[11px] text-zinc-600">
@@ -548,11 +608,28 @@ export default function NewProjectPage() {
               />
             )}
 
+            {templateType === "short_term_rental" && (
+              <ShortTermRentalFields
+                params={params as ShortTermRentalParams}
+                currency={currency}
+                onChange={updateParam}
+              />
+            )}
+
+            {templateType === "fix_and_flip" && (
+              <FixAndFlipFields
+                params={params as FixAndFlipParams}
+                currency={currency}
+                onChange={updateParam}
+              />
+            )}
+
             {templateType === "operating_business" && (
               <OperatingBusinessFields
                 params={params as OperatingBusinessParams}
                 currency={currency}
                 onChange={updateParam}
+                onSelectPreset={handleBusinessPresetSelect}
               />
             )}
 
@@ -635,6 +712,12 @@ export default function NewProjectPage() {
                 >
                   {formatPercent(ev.baselineIRRAnnual)}
                 </div>
+                {ev.baselineMIRRAnnual !== null && (
+                  <div className="text-[10px] text-zinc-400 tabular-nums">
+                    <FinanceTerm termKey="tirm" label="TIRM" showIcon={false} />:{" "}
+                    {formatPercent(ev.baselineMIRRAnnual)}
+                  </div>
+                )}
               </div>
 
               <div className="rounded-md border border-[#E5E7EB] bg-[#FAFAFA] p-3">
@@ -703,6 +786,37 @@ export default function NewProjectPage() {
                   })}
                 </span>
               </div>
+
+              {ev.dscrMin !== null && (
+                <div className="flex items-center justify-between px-3 py-2">
+                  <span className="text-zinc-500">
+                    <FinanceTerm termKey="dscr" label="DSCR Bancario (Mín / Prom)" />
+                  </span>
+                  <span
+                    className={`font-semibold tabular-nums ${
+                      ev.dscrMin >= 1.25 ? "text-[#10B981]" : "text-[#EF4444]"
+                    }`}
+                  >
+                    {ev.dscrMin.toFixed(2)}x ·{" "}
+                    {ev.dscrAvg !== null ? `${ev.dscrAvg.toFixed(2)}x` : "—"}
+                  </span>
+                </div>
+              )}
+
+              {(preview.draftProject.debtAmount ?? 0) > 0 &&
+                ev.unleveredIRRAnnual !== null && (
+                  <div className="flex items-center justify-between px-3 py-2">
+                    <span className="text-zinc-500">
+                      <FinanceTerm
+                        termKey="tir-economica"
+                        label="TIR Económica (Sin Deuda)"
+                      />
+                    </span>
+                    <span className="font-semibold tabular-nums text-zinc-900">
+                      {formatPercent(ev.unleveredIRRAnnual)}
+                    </span>
+                  </div>
+                )}
 
               {ev.capRate !== null && (
                 <div className="flex items-center justify-between px-3 py-2">
@@ -1042,6 +1156,15 @@ function RentalPropertyFields({
         suffix="meses"
       />
       <FieldInput
+        label="Meses de Gracia de Capital (solo interés)"
+        value={params.loanGraceMonths}
+        decimals={0}
+        min={0}
+        max={60}
+        onChange={(v) => onChange("loanGraceMonths", v)}
+        suffix="meses"
+      />
+      <FieldInput
         label="Horizonte de Evaluación (meses)"
         value={params.horizonMonths}
         decimals={0}
@@ -1077,17 +1200,262 @@ function RentalPropertyFields({
   );
 }
 
-function OperatingBusinessFields({
+function ShortTermRentalFields({
   params,
   currency,
   onChange,
 }: {
+  params: ShortTermRentalParams;
+  currency: CurrencyCode;
+  onChange: (k: string, v: number | string) => void;
+}) {
+  return (
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <FieldInput
+        label={`Precio de Adquisición (${currency})`}
+        value={params.acquisitionPrice}
+        currency={currency}
+        onChange={(v) => onChange("acquisitionPrice", v)}
+      />
+      <FieldInput
+        label={`Escritura, Reforma y Amoblamiento (${currency})`}
+        value={params.closingAndFurnishing}
+        currency={currency}
+        onChange={(v) => onChange("closingAndFurnishing", v)}
+      />
+      <FieldInput
+        label={`Tarifa Diaria Promedio — ADR (${currency})`}
+        value={params.adrNightly}
+        currency={currency}
+        onChange={(v) => onChange("adrNightly", v)}
+      />
+      <FieldInput
+        label="Ocupación Promedio Esperada (%)"
+        value={params.occupancyPercent}
+        decimals={1}
+        min={5}
+        max={100}
+        onChange={(v) => onChange("occupancyPercent", v)}
+        suffix="%"
+      />
+      <FieldInput
+        label="Comisión Plataforma + Gestión Airbnb (%)"
+        value={params.platformFeePercent}
+        decimals={1}
+        min={0}
+        max={50}
+        onChange={(v) => onChange("platformFeePercent", v)}
+        suffix="%"
+      />
+      <FieldInput
+        label={
+          <FinanceTerm
+            termKey="opex"
+            label={`OPEX Fijo Mensual — Servicios/Expensas (${currency})`}
+          />
+        }
+        value={params.monthlyFixedOpex}
+        currency={currency}
+        onChange={(v) => onChange("monthlyFixedOpex", v)}
+      />
+      <FieldInput
+        label={<FinanceTerm termKey="ltv" label="Financiamiento / Hipoteca (%)" />}
+        value={params.financedPercent}
+        decimals={2}
+        max={90}
+        onChange={(v) => onChange("financedPercent", v)}
+        suffix="%"
+      />
+      <FieldInput
+        label="Tasa Anual del Préstamo (%)"
+        value={params.annualLoanRate}
+        decimals={2}
+        max={60}
+        onChange={(v) => onChange("annualLoanRate", v)}
+        suffix="%"
+      />
+      <FieldInput
+        label="Plazo del Préstamo (meses)"
+        value={params.loanTermMonths}
+        decimals={0}
+        min={12}
+        max={360}
+        onChange={(v) => onChange("loanTermMonths", v)}
+        suffix="meses"
+      />
+      <FieldInput
+        label="Meses de Gracia de Capital"
+        value={params.loanGraceMonths}
+        decimals={0}
+        min={0}
+        max={60}
+        onChange={(v) => onChange("loanGraceMonths", v)}
+        suffix="meses"
+      />
+      <FieldInput
+        label="Horizonte de Evaluación (meses)"
+        value={params.horizonMonths}
+        decimals={0}
+        min={3}
+        max={120}
+        onChange={(v) => onChange("horizonMonths", v)}
+        suffix="meses"
+      />
+      <FieldInput
+        label="Apreciación Anual del Inmueble (%)"
+        value={params.annualAppreciationPercent}
+        decimals={2}
+        max={50}
+        onChange={(v) => onChange("annualAppreciationPercent", v)}
+        suffix="%"
+      />
+      <label className="block space-y-1 sm:col-span-2">
+        <span className="text-xs font-medium text-zinc-700">
+          Incluir Venta Residual al Final
+        </span>
+        <select
+          value={params.includeExitSale}
+          onChange={(e) => onChange("includeExitSale", Number(e.target.value))}
+          className="w-full rounded-md border border-[#E5E7EB] bg-white px-3 py-2 text-xs text-zinc-900 focus:border-[#2563EB] focus:outline-none"
+        >
+          <option value={1}>
+            Sí, incluir valor de salida neto de deuda en Mes N
+          </option>
+          <option value={0}>No, evaluar solo renta temporal operativa</option>
+        </select>
+      </label>
+    </div>
+  );
+}
+
+function FixAndFlipFields({
+  params,
+  currency,
+  onChange,
+}: {
+  params: FixAndFlipParams;
+  currency: CurrencyCode;
+  onChange: (k: string, v: number | string) => void;
+}) {
+  return (
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <FieldInput
+        label={`Precio de Compra de la Propiedad (${currency})`}
+        value={params.purchasePrice}
+        currency={currency}
+        onChange={(v) => onChange("purchasePrice", v)}
+      />
+      <FieldInput
+        label="Gastos de Escrituración / Cierre Compra (%)"
+        value={params.closingCostsPercent}
+        decimals={2}
+        max={20}
+        onChange={(v) => onChange("closingCostsPercent", v)}
+        suffix="%"
+      />
+      <FieldInput
+        label={`Presupuesto de Remodelación (${currency})`}
+        value={params.renovationBudget}
+        currency={currency}
+        onChange={(v) => onChange("renovationBudget", v)}
+      />
+      <FieldInput
+        label="Contingencia de Obra (%)"
+        value={params.contingencyPercent}
+        decimals={1}
+        max={50}
+        onChange={(v) => onChange("contingencyPercent", v)}
+        suffix="%"
+      />
+      <FieldInput
+        label="Plazo Total: Obra + Venta (meses)"
+        value={params.holdingMonths}
+        decimals={0}
+        min={2}
+        max={36}
+        onChange={(v) => onChange("holdingMonths", v)}
+        suffix="meses"
+      />
+      <FieldInput
+        label={`Gastos Mensuales de Tenencia (${currency})`}
+        value={params.monthlyHoldingCosts}
+        currency={currency}
+        onChange={(v) => onChange("monthlyHoldingCosts", v)}
+      />
+      <FieldInput
+        label={`Precio Objetivo de Reventa — ARV (${currency})`}
+        value={params.targetSalePrice}
+        currency={currency}
+        onChange={(v) => onChange("targetSalePrice", v)}
+      />
+      <FieldInput
+        label="Comisión Inmobiliaria y Cierre Venta (%)"
+        value={params.sellingCommissionPercent}
+        decimals={2}
+        max={20}
+        onChange={(v) => onChange("sellingCommissionPercent", v)}
+        suffix="%"
+      />
+      <FieldInput
+        label="Crédito Puente / Financiamiento (%)"
+        value={params.bridgeLoanPercent}
+        decimals={1}
+        max={90}
+        onChange={(v) => onChange("bridgeLoanPercent", v)}
+        suffix="%"
+      />
+      <FieldInput
+        label="Tasa Anual Crédito Puente (%)"
+        value={params.bridgeLoanAnnualRate}
+        decimals={2}
+        max={60}
+        onChange={(v) => onChange("bridgeLoanAnnualRate", v)}
+        suffix="%"
+      />
+    </div>
+  );
+}
+
+function OperatingBusinessFields({
+  params,
+  currency,
+  onChange,
+  onSelectPreset,
+}: {
   params: OperatingBusinessParams;
   currency: CurrencyCode;
   onChange: (k: string, v: number | string | ProductMixItem[]) => void;
+  onSelectPreset: (presetId: BusinessSectorPreset) => void;
 }) {
   return (
     <div className="space-y-5">
+      {/* Sector Preset Pills */}
+      <div className="space-y-2">
+        <div className="text-xs font-medium text-zinc-700">
+          Presets por Rubro (precarga CAPEX, OPEX y Mix de Productos)
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {Object.values(BUSINESS_SECTOR_PRESETS).map((preset) => {
+            const active = params.sectorPreset === preset.id;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => onSelectPreset(preset.id)}
+                title={preset.description}
+                className={`rounded-md border px-2.5 py-1.5 text-[11px] font-medium transition-colors ${
+                  active
+                    ? "border-[#2563EB] bg-blue-50/70 text-[#2563EB]"
+                    : "border-[#E5E7EB] bg-[#FAFAFA] text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
+                }`}
+              >
+                {preset.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <FieldInput
           label={
@@ -1107,7 +1475,7 @@ function OperatingBusinessFields({
           onChange={(v) => onChange("workingCapital", v)}
         />
         <FieldInput
-          label={`Ingresos Mensuales Iniciales (${currency})`}
+          label={`Ingresos Mensuales en Régimen (${currency})`}
           value={params.initialMonthlyRevenue}
           currency={currency}
           onChange={(v) => onChange("initialMonthlyRevenue", v)}
@@ -1140,6 +1508,70 @@ function OperatingBusinessFields({
           onChange={(v) => onChange("horizonMonths", v)}
           suffix="meses"
         />
+      </div>
+
+      {/* Year-1 Ramp Toggle */}
+      <label className="flex items-center justify-between gap-3 rounded-md border border-[#E5E7EB] bg-[#FAFAFA] px-3.5 py-2.5 text-xs">
+        <div>
+          <span className="font-medium text-zinc-800">
+            Rampa Comercial Año 1 (55% → 100%)
+          </span>
+          <p className="text-[11px] text-zinc-500">
+            Simula maduración realista de ventas durante los primeros 12 meses
+            antes de alcanzar régimen pleno.
+          </p>
+        </div>
+        <input
+          type="checkbox"
+          checked={params.enableYear1Ramp === 1}
+          onChange={(e) =>
+            onChange("enableYear1Ramp", e.target.checked ? 1 : 0)
+          }
+          className="h-4 w-4 shrink-0 rounded border-zinc-300 text-[#2563EB] focus:ring-[#2563EB]"
+        />
+      </label>
+
+      {/* Optional CAPEX Loan Financing */}
+      <div className="rounded-md border border-[#E5E7EB] bg-[#FAFAFA]/60 p-3.5 space-y-3">
+        <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+          Financiamiento Bancario de CAPEX (Opcional)
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <FieldInput
+            label="% CAPEX Financiado con Deuda"
+            value={params.financedCapexPercent}
+            decimals={1}
+            max={90}
+            onChange={(v) => onChange("financedCapexPercent", v)}
+            suffix="%"
+          />
+          <FieldInput
+            label="Tasa Anual del Préstamo (%)"
+            value={params.annualLoanRate}
+            decimals={2}
+            max={60}
+            onChange={(v) => onChange("annualLoanRate", v)}
+            suffix="%"
+          />
+          <FieldInput
+            label="Plazo del Préstamo (meses)"
+            value={params.loanTermMonths}
+            decimals={0}
+            min={6}
+            max={180}
+            onChange={(v) => onChange("loanTermMonths", v)}
+            suffix="meses"
+          />
+          <FieldInput
+            label="Meses de Gracia de Capital"
+            value={params.loanGraceMonths}
+            decimals={0}
+            min={0}
+            max={24}
+            onChange={(v) => onChange("loanGraceMonths", v)}
+            suffix="meses"
+          />
+        </div>
       </div>
 
       {/* Dynamic Product Mix Table */}

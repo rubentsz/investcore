@@ -1,14 +1,41 @@
-export type CountryCode = "PY" | "US" | "ES" | "BR" | "AR";
+export type CountryCode =
+  | "PY"
+  | "US"
+  | "ES"
+  | "BR"
+  | "AR"
+  | "MX"
+  | "CO"
+  | "CL"
+  | "UY";
 
-export type CurrencyCode = "PYG" | "USD" | "EUR" | "BRL" | "ARS";
+export type CurrencyCode =
+  | "PYG"
+  | "USD"
+  | "EUR"
+  | "BRL"
+  | "ARS"
+  | "MXN"
+  | "COP"
+  | "CLP"
+  | "UYU";
 
 export type DisplayCurrencyMode = "ORIGINAL" | "USD" | "EUR" | "PYG";
 
 export type ProjectTemplateType =
   | "real_estate_dev"
   | "rental_property"
+  | "short_term_rental"
+  | "fix_and_flip"
   | "operating_business"
   | "financial_investment";
+
+export type BusinessSectorPreset =
+  | "generico"
+  | "comercio"
+  | "gastronomia"
+  | "servicios"
+  | "distribuidora";
 
 export type PeriodStatus = "open" | "closed";
 
@@ -52,6 +79,7 @@ export interface InvestmentProject {
   startDate: string; // YYYY-MM
   discountRateAnnual: number; // Percentage, e.g. 12 = 12%
   inflationRateAnnual?: number; // Percentage, e.g. 4 = 4%
+  benchmarkRateAnnual?: number; // Passive alternative investment benchmark % (e.g. 6.5%)
   taxRateReference: number; // Percentage
   vatRateReference: number; // Percentage
   applyIncomeTax?: boolean; // Simulate after-tax cashflows with loss carryforward
@@ -60,6 +88,7 @@ export interface InvestmentProject {
   debtAmount?: number; // Deuda financiera (for LTV & Amortization)
   loanRateAnnual?: number; // Tasa anual del préstamo (%) for French amortization
   loanTermMonths?: number; // Plazo del préstamo en meses (default 180)
+  loanGraceMonths?: number; // Meses de gracia de capital (solo intereses)
   fixedMonthlyCosts?: number; // Gastos fijos mensuales (for Break-even)
   variableMarginRatio?: number; // Margen de contribución 0..1 (for Break-even)
   productMix?: ProductMixItem[]; // Operating business product mix
@@ -96,7 +125,7 @@ export interface PartnerEvaluation {
   capitalContributed: number;
   totalDistributed: number;
   netProfit: number;
-  moic: number | null; // Multiple on Invested Capital (Distributed / Contributed)
+  moic: number | null;
   irrAnnual: number | null;
   profitSharePercent: number;
 }
@@ -112,10 +141,10 @@ export interface CapTableEvaluation {
 }
 
 export interface MonteCarloConfig {
-  iterations: number; // e.g. 1000
-  inflowVolatilityPct: number; // e.g. 15 (±15% 1-sigma)
-  outflowVolatilityPct: number; // e.g. 10 (±10% 1-sigma)
-  maxDelayMonths: number; // 0..6 months probabilistic shift on open inflows
+  iterations: number;
+  inflowVolatilityPct: number;
+  outflowVolatilityPct: number;
+  maxDelayMonths: number;
   seed?: number;
 }
 
@@ -129,8 +158,8 @@ export interface MonteCarloHistogramBin {
 
 export interface MonteCarloResult {
   iterations: number;
-  probPositiveNPV: number; // 0..100
-  probBeatsWacc: number; // 0..100
+  probPositiveNPV: number;
+  probBeatsWacc: number;
   meanNPV: number;
   npvP10: number;
   npvP50: number;
@@ -142,8 +171,8 @@ export interface MonteCarloResult {
 }
 
 export interface TreasuryMonthRow {
-  monthKey: string; // YYYY-MM
-  label: string; // e.g. "Ene 2026"
+  monthKey: string;
+  label: string;
   byProject: Record<string, number>;
   totalNet: number;
   cumulativeWithoutCash: number;
@@ -154,13 +183,13 @@ export interface TreasuryMonthRow {
 
 export interface TreasurySummary {
   initialCash: number;
-  peakFundingRequired: number; // Positive magnitude of worst negative cumulative cashflow
+  peakFundingRequired: number;
   peakFundingMonth: string | null;
   lowestTreasuryBalance: number;
   lowestBalanceMonth: string | null;
-  maxCashShortfall: number; // Positive magnitude if treasuryBalance ever drops < 0
-  totalCashCalls: number; // Sum of negative monthly portfolio flows
-  totalSurplusDistributions: number; // Sum of positive monthly portfolio flows
+  maxCashShortfall: number;
+  totalCashCalls: number;
+  totalSurplusDistributions: number;
   endingTreasuryBalance: number;
   months: TreasuryMonthRow[];
 }
@@ -181,11 +210,11 @@ export interface PeriodEvaluation {
   actualOutflow: number | null;
   actualNet: number | null;
   effectiveForecastNet: number;
-  estimatedTax: number; // Tax applied in this period when applyIncomeTax is active
+  estimatedTax: number;
   plannedCumulative: number;
   actualCumulative: number | null;
   forecastCumulative: number;
-  varianceAmount: number | null; // actualNet - plannedNet (positive = favorable)
+  varianceAmount: number | null;
   variancePct: number | null;
   notes: string;
 }
@@ -199,20 +228,20 @@ export interface ProjectEvaluation {
   // Capital & CAPEX
   capexPlanned: number;
   capexActual: number;
-  capexExecutionPct: number; // Actual / Planned * 100
-  capexVariance: number; // Planned - Actual (positive = under budget / savings)
+  capexExecutionPct: number;
+  capexVariance: number;
   capexVariancePct: number;
 
-  // To-date execution (all closed periods or periods with actuals)
+  // To-date execution
   executedPeriodsCount: number;
   closedPeriodsCount: number;
   totalPeriodsCount: number;
   toDatePlannedNet: number;
   toDateActualNet: number;
-  toDateVariance: number; // actual - planned (positive = favorable)
+  toDateVariance: number;
   toDateVariancePct: number | null;
 
-  // Total flows (entire horizon)
+  // Total flows
   baselineTotalInflow: number;
   baselineTotalOutflow: number;
   baselineTotalNet: number;
@@ -226,12 +255,21 @@ export interface ProjectEvaluation {
   forecastNPV: number;
   npvVariance: number;
 
-  // IRR (TIR)
+  // IRR (TIR) & MIRR (TIRM)
   baselineIRRMonthly: number | null;
-  baselineIRRAnnual: number | null; // decimal e.g. 0.185 = 18.5%
+  baselineIRRAnnual: number | null;
   forecastIRRMonthly: number | null;
   forecastIRRAnnual: number | null;
-  irrVariancePts: number | null; // forecast - baseline in decimal
+  irrVariancePts: number | null;
+  baselineMIRRAnnual: number | null;
+  forecastMIRRAnnual: number | null;
+  hasMultipleSignChanges: boolean;
+
+  // Unlevered Economic Return & Banking DSCR
+  unleveredIRRAnnual: number | null;
+  unleveredNPV: number | null;
+  dscrMin: number | null;
+  dscrAvg: number | null;
 
   // Payback (in months)
   baselineSimplePayback: number | null;
@@ -240,16 +278,16 @@ export interface ProjectEvaluation {
   forecastDiscountedPayback: number | null;
 
   // ROI
-  baselineTotalROI: number | null; // decimal
+  baselineTotalROI: number | null;
   forecastTotalROI: number | null;
   baselineAnnualizedROI: number | null;
   forecastAnnualizedROI: number | null;
 
   // Real estate & operating metrics
   noiAnnual: number | null;
-  capRate: number | null; // decimal
-  cashOnCash: number | null; // decimal
-  ltv: number | null; // decimal
+  capRate: number | null;
+  cashOnCash: number | null;
+  ltv: number | null;
   breakEvenMonthlyRevenue: number | null;
 
   // Financial investment nominal vs real
@@ -258,6 +296,81 @@ export interface ProjectEvaluation {
 
   // Period-by-period evaluated series
   periods: PeriodEvaluation[];
+}
+
+export interface FourLevelBreakEvenPoint {
+  sales: number;
+  ingresos: number;
+  costosOperativos: number;
+  salidasTotales: number;
+}
+
+export interface FourLevelBreakEven {
+  currentMonthlySales: number;
+  contributionMarginRatio: number;
+  fixedMonthlyOpex: number;
+  monthlyDepreciation: number;
+  monthlyInterest: number;
+  monthlyPrincipal: number;
+  monthlyDebtService: number;
+  peOperativo: number | null; // EBITDA = 0
+  peContable: number | null; // EBIT / Utilidad = 0
+  peCajaDeuda: number | null; // FCFE = 0 (OPEX + cuota bancaria + impuestos)
+  peInversion: number | null; // VAN = 0 via bisection
+  safetyOperativoPct: number | null;
+  safetyContablePct: number | null;
+  safetyCajaPct: number | null;
+  safetyInversionPct: number | null;
+  scaleMax: number;
+  curve: FourLevelBreakEvenPoint[];
+}
+
+export interface ImpactLever {
+  id: string;
+  label: string;
+  changeDescription: string;
+  npvDelta: number;
+  newNPV: number;
+  newIRRAnnual: number | null;
+  irrDeltaPts: number | null;
+}
+
+export interface BenchmarkSeriesPoint {
+  periodIndex: number;
+  label: string;
+  projectCumulativeWealth: number;
+  benchmarkCumulativeWealth: number;
+  advantage: number;
+}
+
+export interface BenchmarkComparison {
+  benchmarkRateAnnual: number;
+  projectFinalWealth: number;
+  benchmarkFinalWealth: number;
+  netAdvantage: number;
+  outperformsBenchmark: boolean;
+  series: BenchmarkSeriesPoint[];
+}
+
+export type SankeyCutKey = "m0" | "y1" | "regime" | "total";
+
+export interface SankeyItem {
+  id: string;
+  label: string;
+  amount: number;
+  sharePct: number;
+  tone: "inflow" | "cost" | "finance" | "tax" | "positive" | "negative";
+  description: string;
+}
+
+export interface SankeyFlowData {
+  cut: SankeyCutKey;
+  cutLabel: string;
+  totalInflow: number;
+  totalOutflow: number;
+  netFlow: number;
+  sources: SankeyItem[];
+  uses: SankeyItem[];
 }
 
 export interface ScenarioEvaluation {
@@ -283,6 +396,7 @@ export interface SensitivityCell {
 
 export interface DebtAmortizationRow {
   month: number;
+  isGrace: boolean;
   openingBalance: number;
   payment: number;
   interest: number;
@@ -294,7 +408,9 @@ export interface DebtAmortizationSummary {
   principalAmount: number;
   annualRatePercent: number;
   termMonths: number;
+  graceMonths: number;
   monthlyPayment: number;
+  monthlyGraceInterest: number;
   totalPayments: number;
   totalInterest: number;
   remainingBalanceAtHorizon: number;

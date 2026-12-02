@@ -24,6 +24,7 @@ interface DbProjectRow {
   start_date: string;
   discount_rate_annual: number;
   inflation_rate_annual: number | null;
+  benchmark_rate_annual?: number | null;
   tax_rate_reference: number;
   vat_rate_reference: number;
   apply_income_tax?: boolean | null;
@@ -32,6 +33,7 @@ interface DbProjectRow {
   debt_amount: number | null;
   loan_rate_annual?: number | null;
   loan_term_months?: number | null;
+  loan_grace_months?: number | null;
   fixed_monthly_costs: number | null;
   variable_margin_ratio: number | null;
   product_mix?: InvestmentProject["productMix"] | null;
@@ -70,6 +72,11 @@ function mapDbToProject(row: DbProjectRow): InvestmentProject {
       row.inflation_rate_annual !== null
         ? Number(row.inflation_rate_annual)
         : undefined,
+    benchmarkRateAnnual:
+      row.benchmark_rate_annual !== null &&
+      row.benchmark_rate_annual !== undefined
+        ? Number(row.benchmark_rate_annual)
+        : undefined,
     taxRateReference: Number(row.tax_rate_reference),
     vatRateReference: Number(row.vat_rate_reference),
     applyIncomeTax: Boolean(row.apply_income_tax),
@@ -85,6 +92,10 @@ function mapDbToProject(row: DbProjectRow): InvestmentProject {
     loanTermMonths:
       row.loan_term_months !== null && row.loan_term_months !== undefined
         ? Number(row.loan_term_months)
+        : undefined,
+    loanGraceMonths:
+      row.loan_grace_months !== null && row.loan_grace_months !== undefined
+        ? Number(row.loan_grace_months)
         : undefined,
     fixedMonthlyCosts:
       row.fixed_monthly_costs !== null
@@ -111,7 +122,7 @@ function mapDbToProject(row: DbProjectRow): InvestmentProject {
         status: p.status,
         notes: p.notes ?? "",
       }))
-      .sort((a, b) => a.periodIndex - b.periodIndex),
+      .toSorted((a, b) => a.periodIndex - b.periodIndex),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -190,6 +201,7 @@ export async function persistProjectUpsert(
       start_date: project.startDate,
       discount_rate_annual: project.discountRateAnnual,
       inflation_rate_annual: project.inflationRateAnnual ?? null,
+      benchmark_rate_annual: project.benchmarkRateAnnual ?? null,
       tax_rate_reference: project.taxRateReference,
       vat_rate_reference: project.vatRateReference,
       apply_income_tax: Boolean(project.applyIncomeTax),
@@ -198,6 +210,7 @@ export async function persistProjectUpsert(
       debt_amount: project.debtAmount ?? null,
       loan_rate_annual: project.loanRateAnnual ?? null,
       loan_term_months: project.loanTermMonths ?? null,
+      loan_grace_months: project.loanGraceMonths ?? null,
       fixed_monthly_costs: project.fixedMonthlyCosts ?? null,
       variable_margin_ratio: project.variableMarginRatio ?? null,
       product_mix: project.productMix ?? null,
@@ -244,24 +257,20 @@ export function loadExchangeRates(): ExchangeRates {
     const raw = window.localStorage.getItem(FX_RATES_STORAGE_KEY);
     if (!raw) return { ...DEFAULT_EXCHANGE_RATES };
     const parsed = JSON.parse(raw) as Partial<ExchangeRates>;
+    const pick = (key: CurrencyCode) =>
+      parsed[key] && parsed[key]! > 0
+        ? parsed[key]!
+        : DEFAULT_EXCHANGE_RATES[key];
     return {
       USD: 1,
-      PYG:
-        parsed.PYG && parsed.PYG > 0
-          ? parsed.PYG
-          : DEFAULT_EXCHANGE_RATES.PYG,
-      EUR:
-        parsed.EUR && parsed.EUR > 0
-          ? parsed.EUR
-          : DEFAULT_EXCHANGE_RATES.EUR,
-      BRL:
-        parsed.BRL && parsed.BRL > 0
-          ? parsed.BRL
-          : DEFAULT_EXCHANGE_RATES.BRL,
-      ARS:
-        parsed.ARS && parsed.ARS > 0
-          ? parsed.ARS
-          : DEFAULT_EXCHANGE_RATES.ARS,
+      PYG: pick("PYG"),
+      EUR: pick("EUR"),
+      BRL: pick("BRL"),
+      ARS: pick("ARS"),
+      MXN: pick("MXN"),
+      COP: pick("COP"),
+      CLP: pick("CLP"),
+      UYU: pick("UYU"),
     };
   } catch {
     return { ...DEFAULT_EXCHANGE_RATES };
@@ -311,7 +320,9 @@ export function exportProjectComparisonCsv(
   const conv = (val: number | null): string => {
     if (val === null) return "";
     const converted = convertAmount(val, project.currency, targetCurrency, rates);
-    return targetCurrency === "PYG"
+    return targetCurrency === "PYG" ||
+      targetCurrency === "COP" ||
+      targetCurrency === "CLP"
       ? String(Math.round(converted))
       : converted.toFixed(2);
   };
@@ -370,4 +381,286 @@ export function exportProjectComparisonCsv(
   link.click();
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
+}
+
+/**
+ * Exports one or multiple projects as a portable JSON backup file.
+ */
+export function exportProjectsJson(
+  projects: InvestmentProject[],
+  filename = "investcore-backup.json"
+): void {
+  const payload = {
+    app: "InvestCore",
+    version: 4,
+    exportedAt: new Date().toISOString(),
+    projects,
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], {
+    type: "application/json;charset=utf-8;",
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.setAttribute("download", filename);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+function isValidProjectCandidate(item: unknown): item is InvestmentProject {
+  if (!item || typeof item !== "object") return false;
+  const candidate = item as Partial<InvestmentProject>;
+  return (
+    typeof candidate.name === "string" &&
+    candidate.name.trim().length > 0 &&
+    typeof candidate.templateType === "string" &&
+    typeof candidate.country === "string" &&
+    typeof candidate.currency === "string" &&
+    typeof candidate.discountRateAnnual === "number" &&
+    Array.isArray(candidate.periods) &&
+    candidate.periods.length >= 2
+  );
+}
+
+/**
+ * Parses a JSON backup string (single project or { projects: [...] } bundle).
+ */
+export function parseImportedProjectsJson(rawText: string): {
+  projects: InvestmentProject[];
+  error?: string;
+} {
+  try {
+    const parsed = JSON.parse(rawText) as unknown;
+    let candidates: unknown[] = [];
+
+    if (Array.isArray(parsed)) {
+      candidates = parsed;
+    } else if (
+      parsed &&
+      typeof parsed === "object" &&
+      "projects" in parsed &&
+      Array.isArray((parsed as { projects: unknown[] }).projects)
+    ) {
+      candidates = (parsed as { projects: unknown[] }).projects;
+    } else if (isValidProjectCandidate(parsed)) {
+      candidates = [parsed];
+    } else {
+      return {
+        projects: [],
+        error: "El archivo JSON no tiene el formato de respaldo de InvestCore.",
+      };
+    }
+
+    const valid = candidates.filter(isValidProjectCandidate);
+    if (valid.length === 0) {
+      return {
+        projects: [],
+        error: "No se encontraron proyectos válidos dentro del archivo JSON.",
+      };
+    }
+
+    const now = new Date().toISOString();
+    const normalized: InvestmentProject[] = valid.map((proj, idx) => ({
+      ...proj,
+      id: `proj-imp-${Date.now().toString(36)}-${idx}`,
+      createdAt: proj.createdAt || now,
+      updatedAt: now,
+      periods: proj.periods.map((p, pIdx) => ({
+        ...p,
+        id: p.id || `per-${pIdx}`,
+        periodIndex: typeof p.periodIndex === "number" ? p.periodIndex : pIdx,
+        label: p.label || (pIdx === 0 ? "Mes 0 (Inicial)" : `Mes ${pIdx}`),
+        plannedInflow: Number(p.plannedInflow) || 0,
+        plannedOutflow: Number(p.plannedOutflow) || 0,
+        actualInflow:
+          p.actualInflow !== null && p.actualInflow !== undefined
+            ? Number(p.actualInflow)
+            : null,
+        actualOutflow:
+          p.actualOutflow !== null && p.actualOutflow !== undefined
+            ? Number(p.actualOutflow)
+            : null,
+        isCapex: Boolean(p.isCapex),
+        status: p.status === "closed" ? "closed" : "open",
+        notes: typeof p.notes === "string" ? p.notes : "",
+      })),
+    }));
+
+    return { projects: normalized };
+  } catch {
+    return {
+      projects: [],
+      error: "El archivo no contiene JSON válido.",
+    };
+  }
+}
+
+/**
+ * Encodes an InvestmentProject into a compact UTF-8 safe base64url query parameter.
+ * Strips period verbose IDs/empty notes to keep URLs compact for sharing.
+ */
+export function encodeProjectToShareParam(project: InvestmentProject): string {
+  const compact = {
+    v: 4,
+    n: project.name,
+    d: project.description,
+    t: project.templateType,
+    co: project.country,
+    cu: project.currency,
+    sd: project.startDate,
+    dr: project.discountRateAnnual,
+    inf: project.inflationRateAnnual,
+    bm: project.benchmarkRateAnnual,
+    tx: project.taxRateReference,
+    vat: project.vatRateReference,
+    atx: project.applyIncomeTax ? 1 : 0,
+    eq: project.equityInvested,
+    pv: project.propertyValue,
+    da: project.debtAmount,
+    lr: project.loanRateAnnual,
+    lt: project.loanTermMonths,
+    lg: project.loanGraceMonths,
+    fc: project.fixedMonthlyCosts,
+    vm: project.variableMarginRatio,
+    pm: project.productMix,
+    ct: project.capTable,
+    tp: project.templateParams,
+    ps: project.periods.map((p) => [
+      p.periodIndex,
+      p.label,
+      Math.round(p.plannedInflow * 100) / 100,
+      Math.round(p.plannedOutflow * 100) / 100,
+      p.actualInflow !== null ? Math.round(p.actualInflow * 100) / 100 : null,
+      p.actualOutflow !== null ? Math.round(p.actualOutflow * 100) / 100 : null,
+      p.isCapex ? 1 : 0,
+      p.status === "closed" ? 1 : 0,
+      p.notes || "",
+    ]),
+  };
+
+  const json = JSON.stringify(compact);
+  const bytes = new TextEncoder().encode(json);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  const base64 =
+    typeof btoa === "function"
+      ? btoa(binary)
+      : Buffer.from(bytes).toString("base64");
+  return base64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+/**
+ * Decodes a base64url query parameter generated by encodeProjectToShareParam.
+ */
+export function decodeProjectFromShareParam(
+  param: string
+): InvestmentProject | null {
+  try {
+    if (!param || param.length < 10) return null;
+    const padded = param
+      .replace(/-/g, "+")
+      .replace(/_/g, "/")
+      .padEnd(Math.ceil(param.length / 4) * 4, "=");
+    let bytes: Uint8Array;
+    if (typeof atob === "function") {
+      const binary = atob(padded);
+      bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+    } else {
+      bytes = new Uint8Array(Buffer.from(padded, "base64"));
+    }
+    const json = new TextDecoder().decode(bytes);
+    const data = JSON.parse(json) as {
+      n?: string;
+      d?: string;
+      t?: InvestmentProject["templateType"];
+      co?: InvestmentProject["country"];
+      cu?: InvestmentProject["currency"];
+      sd?: string;
+      dr?: number;
+      inf?: number;
+      bm?: number;
+      tx?: number;
+      vat?: number;
+      atx?: number;
+      eq?: number;
+      pv?: number;
+      da?: number;
+      lr?: number;
+      lt?: number;
+      lg?: number;
+      fc?: number;
+      vm?: number;
+      pm?: InvestmentProject["productMix"];
+      ct?: InvestmentProject["capTable"];
+      tp?: Record<string, number | string>;
+      ps?: Array<
+        [
+          number,
+          string,
+          number,
+          number,
+          number | null,
+          number | null,
+          number,
+          number,
+          string,
+        ]
+      >;
+    };
+
+    if (!data.n || !data.t || !data.co || !data.cu || !Array.isArray(data.ps)) {
+      return null;
+    }
+
+    const id = "shared-preview";
+    return {
+      id,
+      name: data.n,
+      description: data.d ?? "",
+      templateType: data.t,
+      country: data.co,
+      currency: data.cu,
+      startDate: data.sd ?? "2026-01",
+      discountRateAnnual: Number(data.dr ?? 12),
+      inflationRateAnnual: data.inf,
+      benchmarkRateAnnual: data.bm,
+      taxRateReference: Number(data.tx ?? 10),
+      vatRateReference: Number(data.vat ?? 10),
+      applyIncomeTax: Boolean(data.atx),
+      equityInvested: data.eq,
+      propertyValue: data.pv,
+      debtAmount: data.da,
+      loanRateAnnual: data.lr,
+      loanTermMonths: data.lt,
+      loanGraceMonths: data.lg,
+      fixedMonthlyCosts: data.fc,
+      variableMarginRatio: data.vm,
+      productMix: data.pm,
+      capTable: data.ct,
+      templateParams: data.tp ?? {},
+      periods: data.ps.map((row) => ({
+        id: `${id}-p-${row[0]}`,
+        periodIndex: row[0],
+        label: row[1],
+        plannedInflow: Number(row[2]) || 0,
+        plannedOutflow: Number(row[3]) || 0,
+        actualInflow: row[4] !== null ? Number(row[4]) : null,
+        actualOutflow: row[5] !== null ? Number(row[5]) : null,
+        isCapex: Boolean(row[6]),
+        status: row[7] ? "closed" : "open",
+        notes: row[8] ?? "",
+      })),
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    };
+  } catch {
+    return null;
+  }
 }

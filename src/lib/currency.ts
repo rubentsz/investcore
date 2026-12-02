@@ -34,6 +34,10 @@ export const DEFAULT_EXCHANGE_RATES: ExchangeRates = {
   EUR: 0.92,
   BRL: 5.85,
   ARS: 1050,
+  MXN: 19.5,
+  COP: 4250,
+  CLP: 960,
+  UYU: 42.5,
 };
 
 export const CURRENCIES: Record<CurrencyCode, CurrencyConfig> = {
@@ -70,6 +74,34 @@ export const CURRENCIES: Record<CurrencyCode, CurrencyConfig> = {
     name: "Peso Argentino",
     symbol: "AR$",
     locale: "es-AR",
+    decimals: 2,
+  },
+  MXN: {
+    code: "MXN",
+    name: "Peso Mexicano",
+    symbol: "MX$",
+    locale: "es-MX",
+    decimals: 2,
+  },
+  COP: {
+    code: "COP",
+    name: "Peso Colombiano",
+    symbol: "COP$",
+    locale: "es-CO",
+    decimals: 0,
+  },
+  CLP: {
+    code: "CLP",
+    name: "Peso Chileno",
+    symbol: "CLP$",
+    locale: "es-CL",
+    decimals: 0,
+  },
+  UYU: {
+    code: "UYU",
+    name: "Peso Uruguayo",
+    symbol: "$U",
+    locale: "es-UY",
     decimals: 2,
   },
 };
@@ -140,6 +172,58 @@ export const COUNTRIES: Record<CountryCode, CountryConfig> = {
     defaultDiscountRate: 14,
     defaultInflationRate: 25,
   },
+  MX: {
+    code: "MX",
+    name: "México",
+    flag: "MX",
+    defaultCurrency: "MXN",
+    allowedCurrencies: ["MXN", "USD"],
+    vatRate: 16,
+    vatNote: "IVA general 16%",
+    incomeTaxRate: 30,
+    incomeTaxNote: "ISR corporativo 30% referencial",
+    defaultDiscountRate: 12,
+    defaultInflationRate: 4.4,
+  },
+  CO: {
+    code: "CO",
+    name: "Colombia",
+    flag: "CO",
+    defaultCurrency: "COP",
+    allowedCurrencies: ["COP", "USD"],
+    vatRate: 19,
+    vatNote: "IVA general 19%",
+    incomeTaxRate: 35,
+    incomeTaxNote: "Impuesto sobre la Renta 35% referencial",
+    defaultDiscountRate: 13,
+    defaultInflationRate: 5.5,
+  },
+  CL: {
+    code: "CL",
+    name: "Chile",
+    flag: "CL",
+    defaultCurrency: "CLP",
+    allowedCurrencies: ["CLP", "USD"],
+    vatRate: 19,
+    vatNote: "IVA general 19%",
+    incomeTaxRate: 27,
+    incomeTaxNote: "Impuesto de Primera Categoría 27% referencial",
+    defaultDiscountRate: 10.5,
+    defaultInflationRate: 3.8,
+  },
+  UY: {
+    code: "UY",
+    name: "Uruguay",
+    flag: "UY",
+    defaultCurrency: "USD",
+    allowedCurrencies: ["USD", "UYU"],
+    vatRate: 22,
+    vatNote: "IVA general 22% (10% tasa mínima)",
+    incomeTaxRate: 25,
+    incomeTaxNote: "IRAE 25% referencial (IRPF 10,5%–12% alquileres)",
+    defaultDiscountRate: 10,
+    defaultInflationRate: 5.0,
+  },
 };
 
 export function getRecommendedDiscountRate(
@@ -150,32 +234,74 @@ export function getRecommendedDiscountRate(
     PY: {
       real_estate_dev: 14.0,
       rental_property: 7.5,
+      short_term_rental: 9.0,
+      fix_and_flip: 14.0,
       operating_business: 15.0,
       financial_investment: 8.5,
     },
     US: {
       real_estate_dev: 11.0,
       rental_property: 7.0,
+      short_term_rental: 8.5,
+      fix_and_flip: 12.0,
       operating_business: 12.0,
       financial_investment: 6.0,
     },
     ES: {
       real_estate_dev: 10.0,
       rental_property: 6.5,
+      short_term_rental: 8.0,
+      fix_and_flip: 11.0,
       operating_business: 11.5,
       financial_investment: 5.5,
     },
     BR: {
       real_estate_dev: 15.0,
       rental_property: 8.5,
+      short_term_rental: 10.0,
+      fix_and_flip: 15.0,
       operating_business: 16.0,
       financial_investment: 9.5,
     },
     AR: {
       real_estate_dev: 14.0,
       rental_property: 7.5,
+      short_term_rental: 9.5,
+      fix_and_flip: 14.0,
       operating_business: 15.0,
       financial_investment: 7.0,
+    },
+    MX: {
+      real_estate_dev: 13.0,
+      rental_property: 7.5,
+      short_term_rental: 9.0,
+      fix_and_flip: 13.0,
+      operating_business: 14.0,
+      financial_investment: 8.0,
+    },
+    CO: {
+      real_estate_dev: 14.0,
+      rental_property: 8.0,
+      short_term_rental: 9.5,
+      fix_and_flip: 14.0,
+      operating_business: 14.5,
+      financial_investment: 8.5,
+    },
+    CL: {
+      real_estate_dev: 11.0,
+      rental_property: 7.0,
+      short_term_rental: 8.5,
+      fix_and_flip: 12.0,
+      operating_business: 12.5,
+      financial_investment: 6.5,
+    },
+    UY: {
+      real_estate_dev: 11.0,
+      rental_property: 7.0,
+      short_term_rental: 8.5,
+      fix_and_flip: 12.0,
+      operating_business: 12.0,
+      financial_investment: 6.5,
     },
   };
   return matrix[country][templateType];
@@ -188,10 +314,6 @@ export function resolveDisplayCurrency(
   return mode === "ORIGINAL" ? projectCurrency : mode;
 }
 
-/**
- * Pure currency conversion using USD as pivot currency.
- * rates[c] = units of currency c per 1 USD.
- */
 export function convertAmount(
   amount: number,
   from: CurrencyCode,
@@ -246,9 +368,6 @@ export function formatNumber(
   }).format(value);
 }
 
-/**
- * Formats a decimal ratio (e.g. 0.184 -> "18,4%") or already-percentage if isPercent=true.
- */
 export function formatPercent(
   value: number | null,
   options?: {
@@ -271,9 +390,6 @@ export function formatMonths(months: number | null): string {
   return `${rounded.toFixed(1)} meses`;
 }
 
-/**
- * Compact axis formatter for Recharts without overflowing labels.
- */
 export function formatAxisCurrency(
   amount: number,
   currency: CurrencyCode

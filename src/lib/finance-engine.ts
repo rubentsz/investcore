@@ -1,10 +1,15 @@
 import type {
+  BenchmarkComparison,
+  BenchmarkSeriesPoint,
   CapTableConfig,
   CapTableEvaluation,
   CurrencyCode,
   DebtAmortizationRow,
   DebtAmortizationSummary,
   ExchangeRates,
+  FourLevelBreakEven,
+  FourLevelBreakEvenPoint,
+  ImpactLever,
   InvestmentProject,
   MonteCarloConfig,
   MonteCarloHistogramBin,
@@ -14,6 +19,9 @@ import type {
   ProductMixItem,
   ProductMixSummary,
   ProjectEvaluation,
+  SankeyCutKey,
+  SankeyFlowData,
+  SankeyItem,
   ScenarioEvaluation,
   SensitivityCell,
   TreasuryMonthRow,
@@ -24,35 +32,24 @@ import { convertAmount } from "./currency";
 /**
  * Pure, deterministic quantitative finance engine for InvestCore.
  * All financial metrics across dashboards, charts, tables, scenarios,
- * debt schedules, and comparators MUST originate from these pure functions.
+ * break-even, Sankey flows, debt schedules, and comparators originate here.
  */
 
 const EPSILON = 1e-9;
 const MAX_NEWTON_ITERATIONS = 100;
 const MAX_BISECTION_ITERATIONS = 200;
 
-/**
- * Converts an effective annual rate (percentage, e.g. 12 for 12%)
- * into an effective monthly decimal rate: r_m = (1 + r_a)^(1/12) - 1
- */
 export function annualPercentToMonthlyRate(annualRatePercent: number): number {
   const annualDecimal = annualRatePercent / 100;
   if (annualDecimal <= -1) return -0.9999;
   return Math.pow(1 + annualDecimal, 1 / 12) - 1;
 }
 
-/**
- * Converts an effective monthly decimal rate into an effective annual decimal rate:
- * r_a = (1 + r_m)^12 - 1
- */
 export function monthlyToAnnualRate(monthlyRate: number): number {
   if (monthlyRate <= -1) return -1;
   return Math.pow(1 + monthlyRate, 12) - 1;
 }
 
-/**
- * Computes weighted product mix summary (margin %, variable cost %, 100% validation).
- */
 export function calculateProductMixSummary(
   items: readonly ProductMixItem[]
 ): ProductMixSummary {
@@ -68,7 +65,10 @@ export function calculateProductMixSummary(
 
   const totalSharePercent = items.reduce(
     (sum, item) =>
-      sum + (Number.isFinite(item.salesSharePercent) ? Math.max(0, item.salesSharePercent) : 0),
+      sum +
+      (Number.isFinite(item.salesSharePercent)
+        ? Math.max(0, item.salesSharePercent)
+        : 0),
     0
   );
 
@@ -104,11 +104,6 @@ export function calculateProductMixSummary(
   };
 }
 
-/**
- * Applies income tax with cumulative loss carryforward:
- * Losses from initial CAPEX or early operating deficits offset subsequent gains
- * before corporate/income tax is levied on net positive cumulative earnings.
- */
 export function applyLossCarryforwardTax(
   netFlows: readonly number[],
   taxRatePercent: number
@@ -137,10 +132,6 @@ export function applyLossCarryforwardTax(
   return { afterTaxFlows, periodTaxes, totalTax };
 }
 
-/**
- * Computes Net Present Value (VAN / NPV) for a periodic cashflow stream CF[0..N]
- * at a given periodic discount rate (decimal).
- */
 export function calculateNPV(
   cashflows: readonly number[],
   periodDiscountRate: number
@@ -182,11 +173,21 @@ function hasSignChange(cashflows: readonly number[]): boolean {
   return false;
 }
 
+export function countSignChanges(cashflows: readonly number[]): number {
+  let changes = 0;
+  let prevSign = 0;
+  for (const cf of cashflows) {
+    const sign = cf > EPSILON ? 1 : cf < -EPSILON ? -1 : 0;
+    if (sign !== 0) {
+      if (prevSign !== 0 && sign !== prevSign) changes++;
+      prevSign = sign;
+    }
+  }
+  return changes;
+}
+
 /**
- * Computes periodic Internal Rate of Return (TIR / IRR) using:
- * 1. Newton-Raphson with multiple deterministic initial guesses.
- * 2. Automatic Bisection fallback scanning bracketed intervals in [-0.90, 5.0]
- *    to guarantee convergence even on non-conventional cashflows.
+ * Periodic IRR via multi-seed Newton-Raphson with guaranteed Bisection fallback.
  */
 export function calculateIRR(cashflows: readonly number[]): number | null {
   if (cashflows.length < 2 || !hasSignChange(cashflows)) {
@@ -279,8 +280,33 @@ export function calculateIRR(cashflows: readonly number[]): number | null {
 }
 
 /**
- * Simple Payback Period in periods (months) with exact linear interpolation.
+ * Modified Internal Rate of Return (TIRM / MIRR) — periodic decimal rate:
+ * MIRR = (FV(positive flows @ reinvestRate) / PV(|negative flows| @ financeRate))^(1/n) - 1
  */
+export function calculateMIRR(
+  cashflows: readonly number[],
+  financePeriodRate: number,
+  reinvestPeriodRate: number
+): number | null {
+  const n = cashflows.length - 1;
+  if (n <= 0) return null;
+
+  let pvNeg = 0;
+  let fvPos = 0;
+
+  for (let t = 0; t <= n; t++) {
+    const cf = cashflows[t];
+    if (cf < -EPSILON) {
+      pvNeg += -cf / Math.pow(1 + financePeriodRate, t);
+    } else if (cf > EPSILON) {
+      fvPos += cf * Math.pow(1 + reinvestPeriodRate, n - t);
+    }
+  }
+
+  if (pvNeg <= EPSILON || fvPos <= EPSILON) return null;
+  return Math.pow(fvPos / pvNeg, 1 / n) - 1;
+}
+
 export function calculateSimplePayback(
   cashflows: readonly number[]
 ): number | null {
@@ -315,9 +341,6 @@ export function calculateSimplePayback(
   return null;
 }
 
-/**
- * Discounted Payback Period in periods (months) with exact linear interpolation.
- */
 export function calculateDiscountedPayback(
   cashflows: readonly number[],
   periodDiscountRate: number
@@ -330,9 +353,6 @@ export function calculateDiscountedPayback(
   return calculateSimplePayback(discounted);
 }
 
-/**
- * Total ROI = Net Profit / Capital Invested.
- */
 export function calculateTotalROI(
   cashflows: readonly number[],
   explicitCapitalInvested?: number
@@ -351,9 +371,6 @@ export function calculateTotalROI(
   return netProfit / investedCapital;
 }
 
-/**
- * Annualized ROI from total ROI and number of operating months.
- */
 export function calculateAnnualizedROI(
   totalROI: number | null,
   months: number
@@ -414,25 +431,31 @@ export function calculateRealAnnualReturn(
 }
 
 /**
- * French Amortization Schedule (Sistema Francés: cuota constante).
- * Computes exact monthly payment, interest, principal repayment, and closing balance.
+ * French Amortization Schedule (Sistema Francés) with optional Capital Grace Period.
+ * During grace months (1..graceMonths), only interest is paid and principal stays constant;
+ * remaining months (graceMonths+1..termMonths) amortize principal with constant payments.
  */
 export function calculateDebtAmortization(
   principalAmount: number,
   annualRatePercent: number,
   termMonths: number,
-  horizonMonths?: number
+  horizonMonths?: number,
+  graceMonths = 0
 ): DebtAmortizationSummary | null {
   if (principalAmount <= EPSILON || termMonths <= 0) return null;
 
   const n = Math.max(1, Math.round(termMonths));
+  const grace = Math.max(0, Math.min(n - 1, Math.round(graceMonths)));
+  const amortMonths = Math.max(1, n - grace);
   const monthlyRate = Math.max(0, annualRatePercent) / 100 / 12;
 
+  const monthlyGraceInterest = principalAmount * monthlyRate;
   const monthlyPayment =
     monthlyRate > EPSILON
-      ? (principalAmount * (monthlyRate * Math.pow(1 + monthlyRate, n))) /
-        (Math.pow(1 + monthlyRate, n) - 1)
-      : principalAmount / n;
+      ? (principalAmount *
+          (monthlyRate * Math.pow(1 + monthlyRate, amortMonths))) /
+        (Math.pow(1 + monthlyRate, amortMonths) - 1)
+      : principalAmount / amortMonths;
 
   const rows: DebtAmortizationRow[] = [];
   let balance = principalAmount;
@@ -441,16 +464,21 @@ export function calculateDebtAmortization(
 
   for (let m = 1; m <= n; m++) {
     const openingBalance = balance;
+    const isGrace = m <= grace;
     const interest = openingBalance * monthlyRate;
-    let principal = monthlyPayment - interest;
-    let payment = monthlyPayment;
+    let principal = 0;
+    let payment = interest;
 
-    if (m === n || principal >= openingBalance) {
-      principal = openingBalance;
-      payment = principal + interest;
-      balance = 0;
-    } else {
-      balance = Math.max(0, openingBalance - principal);
+    if (!isGrace) {
+      principal = monthlyPayment - interest;
+      payment = monthlyPayment;
+      if (m === n || principal >= openingBalance) {
+        principal = openingBalance;
+        payment = principal + interest;
+        balance = 0;
+      } else {
+        balance = Math.max(0, openingBalance - principal);
+      }
     }
 
     totalInterest += interest;
@@ -458,6 +486,7 @@ export function calculateDebtAmortization(
 
     rows.push({
       month: m,
+      isGrace,
       openingBalance,
       payment,
       interest,
@@ -476,7 +505,9 @@ export function calculateDebtAmortization(
     principalAmount,
     annualRatePercent,
     termMonths: n,
+    graceMonths: grace,
     monthlyPayment,
+    monthlyGraceInterest,
     totalPayments,
     totalInterest,
     remainingBalanceAtHorizon,
@@ -485,10 +516,8 @@ export function calculateDebtAmortization(
 }
 
 /**
- * Master Dynamic Evaluation Engine:
- * Evaluates a full project comparing Original Baseline vs. Live Dynamic Forecast
- * (combining closed/recorded actual periods + remaining planned periods),
- * with optional loss-carryforward income tax simulation.
+ * Master Dynamic Evaluation Engine with MIRR, Unlevered Economic Return, DSCR,
+ * and Loss-Carryforward Tax Simulation.
  */
 export function evaluateProject(project: InvestmentProject): ProjectEvaluation {
   const sortedPeriods = project.periods.toSorted(
@@ -502,7 +531,6 @@ export function evaluateProject(project: InvestmentProject): ProjectEvaluation {
   const isAfterTax = Boolean(project.applyIncomeTax);
   const taxRate = isAfterTax ? project.taxRateReference : 0;
 
-  // First pass: extract raw pre-tax planned & effective forecast cashflows
   const rawBaselineSeries: number[] = [];
   const rawForecastSeries: number[] = [];
   const periodMeta: Array<{
@@ -580,7 +608,6 @@ export function evaluateProject(project: InvestmentProject): ProjectEvaluation {
     });
   }
 
-  // Apply loss-carryforward tax if enabled
   const baselineTaxRes = applyLossCarryforwardTax(rawBaselineSeries, taxRate);
   const forecastTaxRes = applyLossCarryforwardTax(rawForecastSeries, taxRate);
 
@@ -723,6 +750,104 @@ export function evaluateProject(project: InvestmentProject): ProjectEvaluation {
       ? forecastIRRAnnual - baselineIRRAnnual
       : null;
 
+  // MIRR (TIRM) using loan rate (when financed) or WACC as finance rate, and WACC as reinvest rate
+  const financeAnnualPct =
+    project.debtAmount && project.debtAmount > 0 && project.loanRateAnnual
+      ? project.loanRateAnnual
+      : project.discountRateAnnual;
+  const monthlyFinanceRate = annualPercentToMonthlyRate(financeAnnualPct);
+
+  const baselineMIRRMonthly = calculateMIRR(
+    baselineSeries,
+    monthlyFinanceRate,
+    monthlyDiscountRate
+  );
+  const baselineMIRRAnnual =
+    baselineMIRRMonthly !== null
+      ? monthlyToAnnualRate(baselineMIRRMonthly)
+      : null;
+
+  const forecastMIRRMonthly = calculateMIRR(
+    forecastSeries,
+    monthlyFinanceRate,
+    monthlyDiscountRate
+  );
+  const forecastMIRRAnnual =
+    forecastMIRRMonthly !== null
+      ? monthlyToAnnualRate(forecastMIRRMonthly)
+      : null;
+
+  const hasMultipleSignChanges = countSignChanges(forecastSeries) > 1;
+
+  // Unlevered Economic Return & Banking DSCR when debt is present
+  const operatingMonths = Math.max(1, sortedPeriods.length - 1);
+  let unleveredIRRAnnual: number | null = null;
+  let unleveredNPV: number | null = null;
+  let dscrMin: number | null = null;
+  let dscrAvg: number | null = null;
+
+  if (project.debtAmount && project.debtAmount > EPSILON) {
+    const loanRate =
+      project.loanRateAnnual ?? Number(project.templateParams.annualLoanRate ?? 7.5);
+    const loanTerm =
+      project.loanTermMonths ?? Number(project.templateParams.loanTermMonths ?? 180);
+    const loanGrace =
+      project.loanGraceMonths ?? Number(project.templateParams.loanGraceMonths ?? 0);
+    const debtSched = calculateDebtAmortization(
+      project.debtAmount,
+      loanRate,
+      loanTerm,
+      operatingMonths,
+      loanGrace
+    );
+
+    if (debtSched) {
+      const unleveredRaw = rawForecastSeries.map((cf, idx) => {
+        if (idx === 0) {
+          return cf - project.debtAmount!;
+        }
+        const debtRow = debtSched.rows[idx - 1];
+        const payment = debtRow ? debtRow.payment : 0;
+        let adjusted = cf + payment;
+        if (idx === rawForecastSeries.length - 1) {
+          // If exit sale already deducted remaining debt, add it back for unlevered comparison
+          const includeExit =
+            project.templateType === "fix_and_flip" ||
+            Number(project.templateParams.includeExitSale ?? 1) === 1;
+          if (includeExit) {
+            adjusted += debtSched.remainingBalanceAtHorizon;
+          }
+        }
+        return adjusted;
+      });
+
+      const unlevFinal = isAfterTax
+        ? applyLossCarryforwardTax(unleveredRaw, taxRate).afterTaxFlows
+        : unleveredRaw;
+      unleveredNPV = calculateNPV(unlevFinal, monthlyDiscountRate);
+      const uIrrM = calculateIRR(unlevFinal);
+      unleveredIRRAnnual = uIrrM !== null ? monthlyToAnnualRate(uIrrM) : null;
+
+      // DSCR = Operating EBITDA / Debt Service across non-exit operating months
+      const dscrValues: number[] = [];
+      const lastOpIdx =
+        project.templateType === "fix_and_flip"
+          ? rawForecastSeries.length - 1
+          : rawForecastSeries.length - 2;
+      for (let idx = 1; idx <= Math.max(1, lastOpIdx); idx++) {
+        const debtRow = debtSched.rows[idx - 1];
+        if (!debtRow || debtRow.payment <= EPSILON) continue;
+        const ebitdaPeriod = rawForecastSeries[idx] + debtRow.payment;
+        dscrValues.push(ebitdaPeriod / debtRow.payment);
+      }
+      if (dscrValues.length > 0) {
+        dscrMin = Math.min(...dscrValues);
+        dscrAvg =
+          dscrValues.reduce((sum, v) => sum + v, 0) / dscrValues.length;
+      }
+    }
+  }
+
   const baselineSimplePayback = calculateSimplePayback(baselineSeries);
   const forecastSimplePayback = calculateSimplePayback(forecastSeries);
   const baselineDiscountedPayback = calculateDiscountedPayback(
@@ -734,7 +859,6 @@ export function evaluateProject(project: InvestmentProject): ProjectEvaluation {
     monthlyDiscountRate
   );
 
-  const operatingMonths = Math.max(1, sortedPeriods.length - 1);
   const baselineTotalROI = calculateTotalROI(baselineSeries);
   const forecastTotalROI = calculateTotalROI(forecastSeries);
   const baselineAnnualizedROI = calculateAnnualizedROI(
@@ -753,15 +877,22 @@ export function evaluateProject(project: InvestmentProject): ProjectEvaluation {
   let ltv: number | null = null;
   let breakEvenMonthlyRevenue: number | null = null;
 
-  if (project.templateType === "rental_property") {
+  if (
+    project.templateType === "rental_property" ||
+    project.templateType === "short_term_rental"
+  ) {
     const operatingPeriods = evaluatedPeriods.filter((p) => p.periodIndex > 0);
-    // Exclude terminal exit month if horizon > 12 when computing steady-state year-1 NOI
-    const sampleCount = Math.min(12, Math.max(1, operatingPeriods.length - (operatingPeriods.length > 12 ? 1 : 0)));
+    const sampleCount = Math.min(
+      12,
+      Math.max(1, operatingPeriods.length - (operatingPeriods.length > 12 ? 1 : 0))
+    );
     const sampleMonths = operatingPeriods.slice(0, sampleCount);
     if (sampleMonths.length > 0) {
       const avgMonthlyNet =
-        sampleMonths.reduce((s, p) => s + p.effectiveForecastNet + p.estimatedTax, 0) /
-        sampleMonths.length;
+        sampleMonths.reduce(
+          (s, p) => s + p.effectiveForecastNet + p.estimatedTax,
+          0
+        ) / sampleMonths.length;
       const monthlyDebtService = Number(
         project.templateParams.monthlyDebtService ?? 0
       );
@@ -783,7 +914,10 @@ export function evaluateProject(project: InvestmentProject): ProjectEvaluation {
         ltv = calculateLTV(project.debtAmount, propertyVal);
       }
     }
-  } else if (project.templateType === "real_estate_dev") {
+  } else if (
+    project.templateType === "real_estate_dev" ||
+    project.templateType === "fix_and_flip"
+  ) {
     const propertyVal = project.propertyValue ?? capexPlanned;
     const equityVal = project.equityInvested ?? capexPlanned;
     if (project.debtAmount && project.debtAmount > 0 && propertyVal > 0) {
@@ -792,9 +926,10 @@ export function evaluateProject(project: InvestmentProject): ProjectEvaluation {
     const forecastTotalNet = forecastTotalInflow - forecastTotalOutflow;
     const annualizedNet = (forecastTotalNet / operatingMonths) * 12;
     cashOnCash = calculateCashOnCash(annualizedNet, equityVal);
+  } else if (project.debtAmount && project.debtAmount > 0 && project.propertyValue) {
+    ltv = calculateLTV(project.debtAmount, project.propertyValue);
   }
 
-  // Derive live margin ratio from productMix if present
   const effectiveMarginRatio =
     project.productMix && project.productMix.length > 0
       ? calculateProductMixSummary(project.productMix).weightedMarginRatio
@@ -859,6 +994,14 @@ export function evaluateProject(project: InvestmentProject): ProjectEvaluation {
     forecastIRRMonthly,
     forecastIRRAnnual,
     irrVariancePts,
+    baselineMIRRAnnual,
+    forecastMIRRAnnual,
+    hasMultipleSignChanges,
+
+    unleveredIRRAnnual,
+    unleveredNPV,
+    dscrMin,
+    dscrAvg,
 
     baselineSimplePayback,
     forecastSimplePayback,
@@ -884,8 +1027,601 @@ export function evaluateProject(project: InvestmentProject): ProjectEvaluation {
 }
 
 /**
- * Helper to stress-test remaining open periods while keeping closed historical actuals locked.
+ * 4-Level Monthly Break-Even Engine + Safety Margins + Crossover Curve:
+ * 1. PE Operativo (EBITDA = 0)
+ * 2. PE Contable (EBIT / Utilidad = 0, incl. depreciación e intereses)
+ * 3. PE Caja y Deuda (FCFE = 0, incl. cuota bancaria + impuestos)
+ * 4. PE Inversión (VAN = 0 via 44-iteration bisection)
  */
+export function calculateFourLevelBreakEven(
+  project: InvestmentProject,
+  evaluation?: ProjectEvaluation
+): FourLevelBreakEven {
+  const ev = evaluation ?? evaluateProject(project);
+  const operatingPeriods = ev.periods.filter((p) => p.periodIndex > 0);
+  // Exclude terminal exit balloon when estimating steady-state monthly sales
+  const steadyPeriods =
+    operatingPeriods.length > 2
+      ? operatingPeriods.slice(0, operatingPeriods.length - 1)
+      : operatingPeriods;
+
+  const currentMonthlySales =
+    steadyPeriods.length > 0
+      ? steadyPeriods.reduce(
+          (s, p) => s + (p.actualInflow ?? p.plannedInflow),
+          0
+        ) / steadyPeriods.length
+      : 0;
+
+  const cmRatio =
+    project.productMix && project.productMix.length > 0
+      ? calculateProductMixSummary(project.productMix).weightedMarginRatio
+      : project.variableMarginRatio && project.variableMarginRatio > 0
+        ? project.variableMarginRatio
+        : 0.65;
+
+  // Debt service breakdown
+  const operatingMonths = Math.max(1, ev.periods.length - 1);
+  const debtSched =
+    project.debtAmount && project.debtAmount > 0
+      ? calculateDebtAmortization(
+          project.debtAmount,
+          project.loanRateAnnual ?? Number(project.templateParams.annualLoanRate ?? 7.5),
+          project.loanTermMonths ?? Number(project.templateParams.loanTermMonths ?? 180),
+          operatingMonths,
+          project.loanGraceMonths ?? Number(project.templateParams.loanGraceMonths ?? 0)
+        )
+      : null;
+
+  const refDebtRow =
+    debtSched && debtSched.rows.length > 0
+      ? debtSched.rows[Math.min(debtSched.graceMonths, debtSched.rows.length - 1)]
+      : null;
+  const monthlyInterest = refDebtRow?.interest ?? 0;
+  const monthlyPrincipal = refDebtRow?.principal ?? 0;
+  const monthlyDebtService = refDebtRow?.payment ?? 0;
+
+  // Fixed monthly OPEX excluding debt service
+  const rawFixed = project.fixedMonthlyCosts ?? 0;
+  const fixedMonthlyOpex = Math.max(
+    0,
+    rawFixed > monthlyDebtService
+      ? rawFixed - monthlyDebtService
+      : rawFixed > 0
+        ? rawFixed
+        : steadyPeriods.length > 0
+          ? Math.max(
+              0,
+              steadyPeriods.reduce(
+                (s, p) => s + (p.actualOutflow ?? p.plannedOutflow),
+                0
+              ) /
+                steadyPeriods.length -
+                currentMonthlySales * (1 - cmRatio) -
+                monthlyDebtService
+            )
+          : 0
+  );
+
+  // Straight-line depreciation estimate (10y / 120m on CAPEX when applicable)
+  const monthlyDepreciation =
+    project.templateType === "operating_business" ||
+    project.templateType === "rental_property" ||
+    project.templateType === "short_term_rental"
+      ? ev.capexPlanned / 120
+      : 0;
+
+  const taxRate = project.applyIncomeTax ? project.taxRateReference / 100 : 0;
+
+  const peOperativo = cmRatio > EPSILON ? fixedMonthlyOpex / cmRatio : null;
+  const peContable =
+    cmRatio > EPSILON
+      ? (fixedMonthlyOpex + monthlyDepreciation + monthlyInterest) / cmRatio
+      : null;
+
+  // PE Caja y Deuda: monthly sales v where FCFE(v) = 0
+  let peCajaDeuda: number | null = null;
+  if (cmRatio > EPSILON) {
+    const fcfeAt = (v: number): number => {
+      const ebitda = v * cmRatio - fixedMonthlyOpex;
+      const ebt = ebitda - monthlyDepreciation - monthlyInterest;
+      const tax = Math.max(0, ebt * taxRate);
+      return ebt - tax + monthlyDepreciation - monthlyPrincipal;
+    };
+    let lo = 0;
+    let hi = Math.max(
+      currentMonthlySales * 10,
+      ((fixedMonthlyOpex + monthlyDebtService + 1000) / cmRatio) * 3,
+      10000
+    );
+    if (fcfeAt(lo) >= 0) {
+      peCajaDeuda = 0;
+    } else if (fcfeAt(hi) >= 0) {
+      for (let i = 0; i < 44; i++) {
+        const mid = (lo + hi) / 2;
+        if (fcfeAt(mid) >= 0) hi = mid;
+        else lo = mid;
+      }
+      peCajaDeuda = (lo + hi) / 2;
+    }
+  }
+
+  // PE Inversión (VAN = 0): scale all open operating inflows via bisection until NPV === 0
+  let peInversion: number | null = null;
+  if (currentMonthlySales > EPSILON && cmRatio > EPSILON) {
+    const rMonthly = annualPercentToMonthlyRate(project.discountRateAnnual);
+    const varCostRatio = 1 - cmRatio;
+    const isFixedRevenue =
+      project.templateType === "financial_investment" ||
+      project.templateType === "real_estate_dev" ||
+      project.templateType === "fix_and_flip";
+
+    const npvAtMonthlySales = (targetSales: number): number => {
+      const scale = targetSales / currentMonthlySales;
+      const raw = ev.periods.map((p) => {
+        if (p.periodIndex === 0) return p.plannedInflow - p.plannedOutflow;
+        const baseIn = p.actualInflow ?? p.plannedInflow;
+        const baseOut = p.actualOutflow ?? p.plannedOutflow;
+        const scaledIn = baseIn * scale;
+        const scaledOut = isFixedRevenue
+          ? baseOut
+          : Math.max(
+              0,
+              baseOut + (scaledIn - baseIn) * varCostRatio
+            );
+        return scaledIn - scaledOut;
+      });
+      const finalSeries = project.applyIncomeTax
+        ? applyLossCarryforwardTax(raw, project.taxRateReference).afterTaxFlows
+        : raw;
+      return calculateNPV(finalSeries, rMonthly);
+    };
+
+    let lo = 0;
+    let hi = Math.max(currentMonthlySales * 8, 10000);
+    if (npvAtMonthlySales(lo) >= 0) {
+      peInversion = 0;
+    } else {
+      if (npvAtMonthlySales(hi) < 0) hi *= 5;
+      if (npvAtMonthlySales(hi) >= 0) {
+        for (let i = 0; i < 44; i++) {
+          const mid = (lo + hi) / 2;
+          if (npvAtMonthlySales(mid) >= 0) hi = mid;
+          else lo = mid;
+        }
+        peInversion = (lo + hi) / 2;
+      }
+    }
+  }
+
+  const safetyPct = (pe: number | null): number | null => {
+    if (pe === null || currentMonthlySales <= EPSILON) return null;
+    return ((currentMonthlySales - pe) / currentMonthlySales) * 100;
+  };
+
+  const scaleMax = Math.max(
+    currentMonthlySales * 1.45,
+    (peOperativo ?? 0) * 1.3,
+    (peCajaDeuda ?? 0) * 1.25,
+    (peInversion ?? 0) * 1.2,
+    1000
+  );
+
+  const steps = 12;
+  const curve: FourLevelBreakEvenPoint[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const v = (scaleMax / steps) * i;
+    const varCost = v * (1 - cmRatio);
+    const costosOperativos = varCost + fixedMonthlyOpex;
+    const ebitda = v * cmRatio - fixedMonthlyOpex;
+    const ebt = ebitda - monthlyDepreciation - monthlyInterest;
+    const tax = Math.max(0, ebt * taxRate);
+    const salidasTotales =
+      varCost + fixedMonthlyOpex + monthlyInterest + monthlyPrincipal + tax;
+
+    curve.push({
+      sales: Math.round(v * 100) / 100,
+      ingresos: Math.round(v * 100) / 100,
+      costosOperativos: Math.round(costosOperativos * 100) / 100,
+      salidasTotales: Math.round(salidasTotales * 100) / 100,
+    });
+  }
+
+  return {
+    currentMonthlySales,
+    contributionMarginRatio: cmRatio,
+    fixedMonthlyOpex,
+    monthlyDepreciation,
+    monthlyInterest,
+    monthlyPrincipal,
+    monthlyDebtService,
+    peOperativo,
+    peContable,
+    peCajaDeuda,
+    peInversion,
+    safetyOperativoPct: safetyPct(peOperativo),
+    safetyContablePct: safetyPct(peContable),
+    safetyCajaPct: safetyPct(peCajaDeuda),
+    safetyInversionPct: safetyPct(peInversion),
+    scaleMax,
+    curve,
+  };
+}
+
+/**
+ * Compares cumulative wealth of investing equity in this project vs. putting
+ * every negative cash call into a passive benchmark (e.g. S&P 500 / Treasuries at 6.5%/yr).
+ */
+export function calculateAlternativeBenchmark(
+  project: InvestmentProject,
+  evaluation?: ProjectEvaluation
+): BenchmarkComparison {
+  const ev = evaluation ?? evaluateProject(project);
+  const benchmarkRateAnnual = project.benchmarkRateAnnual ?? 6.5;
+  const rBenchMonthly = annualPercentToMonthlyRate(benchmarkRateAnnual);
+
+  let benchmarkBalance = 0;
+  let totalEquityPutIn = 0;
+  let projectCumulativeDistributions = 0;
+  const series: BenchmarkSeriesPoint[] = [];
+
+  for (const p of ev.periods) {
+    const cf = p.effectiveForecastNet;
+    if (p.periodIndex > 0) {
+      benchmarkBalance *= 1 + rBenchMonthly;
+    }
+    if (cf < 0) {
+      const contribution = Math.abs(cf);
+      benchmarkBalance += contribution;
+      totalEquityPutIn += contribution;
+    } else {
+      projectCumulativeDistributions += cf;
+    }
+
+    // Net wealth gained over zero (cumulative net value):
+    // Project wealth = cumulative distributions - equity put in + remaining equity basis = cumulativeNet + totalEquityPutIn
+    const projectWealth = projectCumulativeDistributions;
+    const benchmarkWealth = benchmarkBalance;
+
+    series.push({
+      periodIndex: p.periodIndex,
+      label: `M${p.periodIndex}`,
+      projectCumulativeWealth: projectWealth,
+      benchmarkCumulativeWealth: benchmarkWealth,
+      advantage: projectWealth - benchmarkWealth,
+    });
+  }
+
+  const last = series[series.length - 1];
+  const projectFinalWealth = last ? last.projectCumulativeWealth : 0;
+  const benchmarkFinalWealth = last
+    ? last.benchmarkCumulativeWealth
+    : totalEquityPutIn;
+  const netAdvantage = projectFinalWealth - benchmarkFinalWealth;
+
+  return {
+    benchmarkRateAnnual,
+    projectFinalWealth,
+    benchmarkFinalWealth,
+    netAdvantage,
+    outperformsBenchmark: netAdvantage >= 0,
+    series,
+  };
+}
+
+/**
+ * Ranks the marginal levers that move project NPV the most (+10% inflows,
+ * -10% outflows, -1pp WACC, +1 month faster collection / efficiency).
+ */
+export function calculateImpactLevers(
+  project: InvestmentProject,
+  evaluation?: ProjectEvaluation
+): ImpactLever[] {
+  const baseEv = evaluation ?? evaluateProject(project);
+  const rMonthly = annualPercentToMonthlyRate(project.discountRateAnnual);
+
+  const evalCustom = (
+    inDelta: number,
+    outDelta: number,
+    waccDeltaPct = 0
+  ): { npv: number; irrAnnual: number | null } => {
+    const series = buildStressedSeries(project, inDelta, outDelta);
+    const rate = annualPercentToMonthlyRate(
+      Math.max(0.5, project.discountRateAnnual + waccDeltaPct)
+    );
+    const npv = calculateNPV(series, rate);
+    const irrM = calculateIRR(series);
+    return {
+      npv,
+      irrAnnual: irrM !== null ? monthlyToAnnualRate(irrM) : null,
+    };
+  };
+
+  const candidates = [
+    {
+      id: "inflows-up-10",
+      label: "Aumentar Ingresos / Ventas +10%",
+      changeDescription: "+10% en ingresos de períodos abiertos",
+      ...evalCustom(10, 0, 0),
+    },
+    {
+      id: "outflows-down-10",
+      label: "Reducir Costos y Egresos -10%",
+      changeDescription: "-10% en costos/egresos de períodos abiertos",
+      ...evalCustom(0, -10, 0),
+    },
+    {
+      id: "wacc-down-1",
+      label: "Bajar Tasa de Descuento -1,0 pp",
+      changeDescription: `WACC de ${project.discountRateAnnual}% a ${Math.max(0.5, project.discountRateAnnual - 1).toFixed(1)}%`,
+      ...evalCustom(0, 0, -1),
+    },
+    {
+      id: "inflows-down-10",
+      label: "Riesgo: Caída de Ingresos -10%",
+      changeDescription: "Estrés comercial en períodos abiertos",
+      ...evalCustom(-10, 0, 0),
+    },
+  ];
+
+  // Use baseEv.forecastNPV (at exact base rMonthly) for clean delta
+  const baseNpv = calculateNPV(
+    evSeriesFromEvaluation(baseEv),
+    rMonthly
+  );
+
+  return candidates
+    .map((c) => ({
+      id: c.id,
+      label: c.label,
+      changeDescription: c.changeDescription,
+      npvDelta: c.npv - baseNpv,
+      newNPV: c.npv,
+      newIRRAnnual: c.irrAnnual,
+      irrDeltaPts:
+        c.irrAnnual !== null && baseEv.forecastIRRAnnual !== null
+          ? c.irrAnnual - baseEv.forecastIRRAnnual
+          : null,
+    }))
+    .toSorted((a, b) => Math.abs(b.npvDelta) - Math.abs(a.npvDelta));
+}
+
+function evSeriesFromEvaluation(ev: ProjectEvaluation): number[] {
+  return ev.periods.map((p) => p.effectiveForecastNet);
+}
+
+/**
+ * Computes conserved Sankey money flows for a chosen temporal slice
+ * (Month 0 Startup, Year 1, Regime Year 2, or Total Horizon).
+ */
+export function calculateSankeyFlows(
+  project: InvestmentProject,
+  evaluation: ProjectEvaluation,
+  cut: SankeyCutKey
+): SankeyFlowData {
+  const periods = evaluation.periods;
+
+  let slice: PeriodEvaluation[];
+  let cutLabel: string;
+
+  if (cut === "m0") {
+    slice = periods.filter((p) => p.periodIndex === 0);
+    cutLabel = "Arranque — Inversión Inicial (Mes 0)";
+  } else if (cut === "y1") {
+    slice = periods.filter((p) => p.periodIndex >= 1 && p.periodIndex <= 12);
+    cutLabel = "Año 1 (Meses 1–12)";
+  } else if (cut === "regime") {
+    const y2 = periods.filter(
+      (p) => p.periodIndex >= 13 && p.periodIndex <= 24
+    );
+    slice =
+      y2.length > 0
+        ? y2
+        : periods.filter((p) => p.periodIndex >= 1 && p.periodIndex <= 12);
+    cutLabel =
+      y2.length > 0
+        ? "Año 2 — Operación en Régimen (Meses 13–24)"
+        : "Período Operativo (Meses 1–12)";
+  } else {
+    slice = periods;
+    cutLabel = `Horizonte Completo (${periods.length} períodos)`;
+  }
+
+  let totalInflow = 0;
+  let totalCapexOut = 0;
+  let totalOpOut = 0;
+  let totalTax = 0;
+
+  for (const p of slice) {
+    const effIn = p.actualInflow ?? p.plannedInflow;
+    const effOut = p.actualOutflow ?? p.plannedOutflow;
+    totalInflow += effIn;
+    totalTax += p.estimatedTax;
+    if (p.isCapex || p.periodIndex === 0) {
+      totalCapexOut += effOut;
+    } else {
+      totalOpOut += effOut;
+    }
+  }
+
+  // Estimate debt service inside this slice if debt exists
+  let debtServiceSlice = 0;
+  if (project.debtAmount && project.debtAmount > 0 && cut !== "m0") {
+    const sched = calculateDebtAmortization(
+      project.debtAmount,
+      project.loanRateAnnual ?? 7.5,
+      project.loanTermMonths ?? 180,
+      Math.max(1, periods.length - 1),
+      project.loanGraceMonths ?? 0
+    );
+    if (sched) {
+      for (const p of slice) {
+        if (p.periodIndex > 0) {
+          debtServiceSlice += sched.rows[p.periodIndex - 1]?.payment ?? 0;
+        }
+      }
+    }
+  }
+
+  const opOutExDebt = Math.max(0, totalOpOut - debtServiceSlice);
+  const fixedShare = project.fixedMonthlyCosts
+    ? Math.min(
+        opOutExDebt,
+        Math.max(0, project.fixedMonthlyCosts - (debtServiceSlice / Math.max(1, slice.length))) *
+          slice.filter((p) => p.periodIndex > 0 && !p.isCapex).length
+      )
+    : opOutExDebt * 0.45;
+  const varCostShare = Math.max(0, opOutExDebt - fixedShare);
+
+  const totalOutflow = totalCapexOut + totalOpOut + totalTax;
+  const netFlow = totalInflow - totalOutflow;
+
+  // Build Sources (always positive amounts summing to totalPool)
+  const sources: SankeyItem[] = [];
+  if (cut === "m0") {
+    const debt = project.debtAmount ?? 0;
+    const equity = Math.max(0, totalOutflow);
+    if (equity > EPSILON) {
+      sources.push({
+        id: "src-equity",
+        label: "Capital Propio (Equity)",
+        amount: equity,
+        sharePct: 0,
+        tone: "inflow",
+        description: "Aporte directo de capital propio en el arranque",
+      });
+    }
+    if (debt > EPSILON) {
+      sources.push({
+        id: "src-debt",
+        label: "Financiamiento Bancario",
+        amount: debt,
+        sharePct: 0,
+        tone: "finance",
+        description: "Desembolso de préstamo bancario / hipoteca",
+      });
+    }
+  } else {
+    if (totalInflow > EPSILON) {
+      sources.push({
+        id: "src-revenue",
+        label: "Ingresos / Cobros del Período",
+        amount: totalInflow,
+        sharePct: 0,
+        tone: "inflow",
+        description: "Ventas, alquileres, preventas o rescates cobrados",
+      });
+    }
+    if (netFlow < -EPSILON) {
+      sources.push({
+        id: "src-cashcall",
+        label: "Aporte de Capital (Cash Call)",
+        amount: Math.abs(netFlow),
+        sharePct: 0,
+        tone: "finance",
+        description: "Capital requerido para cubrir el déficit del corte",
+      });
+    }
+  }
+
+  const totalSourcePool = sources.reduce((s, item) => s + item.amount, 0);
+  for (const s of sources) {
+    s.sharePct = totalSourcePool > EPSILON ? (s.amount / totalSourcePool) * 100 : 0;
+  }
+
+  // Build Uses (conserved against totalSourcePool)
+  const uses: SankeyItem[] = [];
+  if (cut === "m0") {
+    const totalDeploy = totalOutflow + (project.debtAmount ?? 0);
+    if (totalDeploy > EPSILON) {
+      uses.push({
+        id: "use-capex",
+        label: "Inversión Inicial (CAPEX / Activos)",
+        amount: totalDeploy,
+        sharePct: 100,
+        tone: "cost",
+        description: "Compra de activo, terreno, equipamiento y capital de trabajo",
+      });
+    }
+  } else {
+    if (totalCapexOut > EPSILON) {
+      uses.push({
+        id: "use-capex",
+        label: "Desembolsos CAPEX / Obra",
+        amount: totalCapexOut,
+        sharePct: 0,
+        tone: "cost",
+        description: "Inversiones de capital y certificados de obra",
+      });
+    }
+    if (varCostShare > EPSILON) {
+      uses.push({
+        id: "use-varcost",
+        label: "Costo Variable / Comercial",
+        amount: varCostShare,
+        sharePct: 0,
+        tone: "cost",
+        description: "Costo de mercadería vendida, comisiones y gastos variables",
+      });
+    }
+    if (fixedShare > EPSILON) {
+      uses.push({
+        id: "use-opex",
+        label: "Gastos Fijos (OPEX)",
+        amount: fixedShare,
+        sharePct: 0,
+        tone: "cost",
+        description: "Mantenimiento, nómina, administración y gastos fijos",
+      });
+    }
+    if (debtServiceSlice > EPSILON) {
+      uses.push({
+        id: "use-debt",
+        label: "Servicio de Deuda (Cuotas)",
+        amount: debtServiceSlice,
+        sharePct: 0,
+        tone: "finance",
+        description: "Intereses y amortización de capital bancario",
+      });
+    }
+    if (totalTax > EPSILON) {
+      uses.push({
+        id: "use-tax",
+        label: "Impuesto a la Renta",
+        amount: totalTax,
+        sharePct: 0,
+        tone: "tax",
+        description: "Impuesto estimado tras compensación de pérdidas",
+      });
+    }
+    if (netFlow > EPSILON) {
+      uses.push({
+        id: "use-fcf",
+        label: "Flujo Libre Disponible (Socios)",
+        amount: netFlow,
+        sharePct: 0,
+        tone: "positive",
+        description: "Excedente neto disponible para distribución o reinversión",
+      });
+    }
+  }
+
+  const totalUsePool = uses.reduce((s, item) => s + item.amount, 0);
+  for (const u of uses) {
+    u.sharePct = totalUsePool > EPSILON ? (u.amount / totalUsePool) * 100 : 0;
+  }
+
+  return {
+    cut,
+    cutLabel,
+    totalInflow,
+    totalOutflow,
+    netFlow,
+    sources,
+    uses,
+  };
+}
+
 function buildStressedSeries(
   project: InvestmentProject,
   inflowDeltaPct: number,
@@ -901,10 +1637,17 @@ function buildStressedSeries(
     const isClosed = p.status === "closed";
     const hasActuals = p.actualInflow !== null || p.actualOutflow !== null;
     if (isClosed) {
-      return (p.actualInflow ?? p.plannedInflow) - (p.actualOutflow ?? p.plannedOutflow);
+      return (
+        (p.actualInflow ?? p.plannedInflow) -
+        (p.actualOutflow ?? p.plannedOutflow)
+      );
     }
-    const baseIn = hasActuals ? (p.actualInflow ?? p.plannedInflow) : p.plannedInflow;
-    const baseOut = hasActuals ? (p.actualOutflow ?? p.plannedOutflow) : p.plannedOutflow;
+    const baseIn = hasActuals
+      ? (p.actualInflow ?? p.plannedInflow)
+      : p.plannedInflow;
+    const baseOut = hasActuals
+      ? (p.actualOutflow ?? p.plannedOutflow)
+      : p.plannedOutflow;
     return baseIn * inMult - baseOut * outMult;
   });
 
@@ -914,9 +1657,6 @@ function buildStressedSeries(
   return raw;
 }
 
-/**
- * Evaluates 3 institutional scenarios (Pessimistic / Base / Optimistic) on remaining open periods.
- */
 export function evaluateScenarios(
   project: InvestmentProject
 ): ScenarioEvaluation[] {
@@ -977,9 +1717,6 @@ export function evaluateScenarios(
   });
 }
 
-/**
- * Generates a 5x5 Sensitivity Matrix varying future inflows (-20%..+20%) vs outflows (-10%..+20%).
- */
 export function calculateSensitivityMatrix(
   project: InvestmentProject,
   inflowSteps: readonly number[] = [-20, -10, 0, 10, 20],
@@ -1002,10 +1739,6 @@ export function calculateSensitivityMatrix(
   );
 }
 
-/**
- * Deterministic Mulberry32 PRNG for reproducible Monte Carlo simulations
- * (zero SSR hydration drift, 100% deterministic for fixed seed).
- */
 function createSeededRng(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
@@ -1016,9 +1749,6 @@ function createSeededRng(seed: number): () => number {
   };
 }
 
-/**
- * Box-Muller standard normal sample N(0, 1) from a uniform PRNG.
- */
 function sampleStandardNormal(rng: () => number): number {
   const u1 = Math.max(1e-12, rng());
   const u2 = rng();
@@ -1035,11 +1765,6 @@ function percentile(sortedValues: readonly number[], p: number): number {
   return sortedValues[low] * (1 - weight) + sortedValues[high] * weight;
 }
 
-/**
- * Deterministic Seeded Monte Carlo Engine (default 1,000 iterations):
- * Perturbs open periods' inflows & outflows with Gaussian shocks and models
- * probabilistic collection/construction delays (0..maxDelayMonths) on future inflows.
- */
 export function runMonteCarloSimulation(
   project: InvestmentProject,
   config: MonteCarloConfig
@@ -1063,10 +1788,8 @@ export function runMonteCarloSimulation(
   let beatsWaccCount = 0;
 
   for (let iter = 0; iter < iterations; iter++) {
-    // Systematic macro shock + mild period noise
     const macroInflowShock = sampleStandardNormal(rng) * inflowSigma;
     const macroOutflowShock = sampleStandardNormal(rng) * outflowSigma;
-    // Probabilistic delay (integer months between 0 and maxDelay, skewed toward smaller delays)
     const delayMonths =
       maxDelay > 0 ? Math.floor(Math.pow(rng(), 1.4) * (maxDelay + 1)) : 0;
 
@@ -1088,14 +1811,15 @@ export function runMonteCarloSimulation(
           ? (p.actualOutflow ?? p.plannedOutflow)
           : p.plannedOutflow;
 
-        // Combine systematic shock (80%) + idiosyncratic monthly noise (20%)
         const inFactor = Math.max(
           0.15,
           1 + macroInflowShock + sampleStandardNormal(rng) * inflowSigma * 0.25
         );
         const outFactor = Math.max(
           0.5,
-          1 + macroOutflowShock + sampleStandardNormal(rng) * outflowSigma * 0.25
+          1 +
+            macroOutflowShock +
+            sampleStandardNormal(rng) * outflowSigma * 0.25
         );
 
         const targetInIdx = i > 0 ? i + delayMonths : i;
@@ -1117,7 +1841,6 @@ export function runMonteCarloSimulation(
     npvs.push(npv);
     if (npv >= 0) positiveNpvCount += 1;
 
-    // Sample IRR on every iteration (fast Newton-Raphson convergence)
     const irrM = calculateIRR(finalNet);
     if (irrM !== null) {
       const irrA = monthlyToAnnualRate(irrM);
@@ -1136,7 +1859,6 @@ export function runMonteCarloSimulation(
   const npvP50 = percentile(npvs, 50);
   const npvP90 = percentile(npvs, 90);
 
-  // Build 18-bin histogram spanning P1..P99 to keep tails clean
   const minBinVal = percentile(npvs, 1);
   const maxBinVal = percentile(npvs, 99);
   const binCount = 18;
@@ -1169,7 +1891,9 @@ export function runMonteCarloSimulation(
     iterations,
     probPositiveNPV: (positiveNpvCount / iterations) * 100,
     probBeatsWacc:
-      irrs.length > 0 ? (beatsWaccCount / irrs.length) * 100 : (positiveNpvCount / iterations) * 100,
+      irrs.length > 0
+        ? (beatsWaccCount / irrs.length) * 100
+        : (positiveNpvCount / iterations) * 100,
     meanNPV,
     npvP10,
     npvP50,
@@ -1181,9 +1905,6 @@ export function runMonteCarloSimulation(
   };
 }
 
-/**
- * Default 2-partner Cap Table configuration when none is defined yet.
- */
 export function getDefaultCapTable(): CapTableConfig {
   return {
     mode: "waterfall",
@@ -1206,13 +1927,6 @@ export function getDefaultCapTable(): CapTableConfig {
   };
 }
 
-/**
- * Evaluates partner-level Cash Calls, Distributions, MOIC, and individual IRR
- * under either Pro-Rata (pari passu) or 3-Tier Private Equity Waterfall:
- *   Tier 1: Accrued Preferred Return (Hurdle) pro-rata
- *   Tier 2: Return of Unreturned Capital pro-rata
- *   Tier 3: Residual Profit -> GP Promote (Carry) + Pro-rata LP/GP remainder
- */
 export function evaluateCapTable(
   project: InvestmentProject,
   evaluation?: ProjectEvaluation
@@ -1232,7 +1946,6 @@ export function evaluateCapTable(
       : 1 / Math.max(1, partners.length)
   );
 
-  // Determine GP promote split weights among GP partners
   const gpIndices = partners
     .map((pt, idx) => (pt.role === "GP" ? idx : -1))
     .filter((idx) => idx >= 0);
@@ -1261,7 +1974,6 @@ export function evaluateCapTable(
   for (const period of ev.periods) {
     const cf = period.effectiveForecastNet;
 
-    // Accrue preferred return monthly on unreturned capital (from period 1 onward)
     if (period.periodIndex > 0 && config.mode === "waterfall") {
       for (let i = 0; i < numPartners; i++) {
         if (unreturnedCapital[i] > EPSILON) {
@@ -1271,7 +1983,6 @@ export function evaluateCapTable(
     }
 
     if (cf < -EPSILON) {
-      // Cash Call allocated strictly pro-rata by capital share
       const callAmt = Math.abs(cf);
       for (let i = 0; i < numPartners; i++) {
         const contribution = callAmt * weights[i];
@@ -1288,7 +1999,6 @@ export function evaluateCapTable(
         }
         remaining = 0;
       } else {
-        // Tier 1: Preferred Return Hurdle
         const totalPrefOwed = accruedPref.reduce((a, b) => a + b, 0);
         if (totalPrefOwed > EPSILON && remaining > EPSILON) {
           const prefPaid = Math.min(remaining, totalPrefOwed);
@@ -1301,7 +2011,6 @@ export function evaluateCapTable(
           remaining -= prefPaid;
         }
 
-        // Tier 2: Return of Invested Capital
         const totalCapOwed = unreturnedCapital.reduce((a, b) => a + b, 0);
         if (totalCapOwed > EPSILON && remaining > EPSILON) {
           const capPaid = Math.min(remaining, totalCapOwed);
@@ -1314,12 +2023,12 @@ export function evaluateCapTable(
           remaining -= capPaid;
         }
 
-        // Tier 3: Excess Profit -> GP Promote + Pro-rata split of remainder
         if (remaining > EPSILON) {
           const promotePool = remaining * promoteRatio;
           const commonPool = remaining - promotePool;
           for (let i = 0; i < numPartners; i++) {
-            dist[i] += commonPool * weights[i] + promotePool * gpShareOfPromote(i);
+            dist[i] +=
+              commonPool * weights[i] + promotePool * gpShareOfPromote(i);
           }
           remaining = 0;
         }
@@ -1403,7 +2112,10 @@ const SHORT_MONTHS = [
   "Dic",
 ];
 
-function addMonthsToStartDate(startDate: string, offset: number): {
+function addMonthsToStartDate(
+  startDate: string,
+  offset: number
+): {
   monthKey: string;
   label: string;
 } {
@@ -1418,11 +2130,6 @@ function addMonthsToStartDate(startDate: string, offset: number): {
   return { monthKey, label };
 }
 
-/**
- * Aligns multiple projects onto a unified real calendar timeline (YYYY-MM),
- * converts every project's live forecast net cashflow into targetCurrency,
- * and computes Peak Funding Required, Cash Calls, and Treasury Balance with Initial Cash.
- */
 export function evaluateConsolidatedTreasury(
   projects: readonly InvestmentProject[],
   targetCurrency: CurrencyCode,
@@ -1510,7 +2217,8 @@ export function evaluateConsolidatedTreasury(
     peakFundingMonth,
     lowestTreasuryBalance,
     lowestBalanceMonth,
-    maxCashShortfall: lowestTreasuryBalance < 0 ? Math.abs(lowestTreasuryBalance) : 0,
+    maxCashShortfall:
+      lowestTreasuryBalance < 0 ? Math.abs(lowestTreasuryBalance) : 0,
     totalCashCalls,
     totalSurplusDistributions,
     endingTreasuryBalance: treasuryBalance,
