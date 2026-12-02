@@ -1,0 +1,975 @@
+"use client";
+
+import React, { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import {
+  ArrowRight,
+  Building2,
+  Check,
+  Home,
+  Landmark,
+  Store,
+} from "lucide-react";
+import type {
+  CountryCode,
+  CurrencyCode,
+  ProjectTemplateType,
+} from "@/types/investcore";
+import { useInvestCore } from "@/context/InvestCoreContext";
+import {
+  COUNTRIES,
+  CURRENCIES,
+  formatCurrency,
+  formatMonths,
+  formatPercent,
+} from "@/lib/currency";
+import {
+  type AnyTemplateParams,
+  type DisbursementCurve,
+  type FinancialInvestmentParams,
+  type OperatingBusinessParams,
+  type RealEstateDevParams,
+  type RentalPropertyParams,
+  TEMPLATE_CATALOG,
+  createProjectFromTemplate,
+  getDefaultTemplateParams,
+} from "@/lib/templates";
+import { evaluateProject } from "@/lib/finance-engine";
+import { FinanceTerm } from "@/components/FinanceTerm";
+
+const TEMPLATE_ICONS: Record<
+  ProjectTemplateType,
+  React.ComponentType<{ className?: string }>
+> = {
+  real_estate_dev: Building2,
+  rental_property: Home,
+  operating_business: Store,
+  financial_investment: Landmark,
+};
+
+function getDefaultName(templateType: ProjectTemplateType): string {
+  switch (templateType) {
+    case "real_estate_dev":
+      return "Desarrollo Residencial Nuevo";
+    case "rental_property":
+      return "Departamento de Renta";
+    case "operating_business":
+      return "Unidad Comercial / Operativa";
+    case "financial_investment":
+      return "Cartera de Renta Fija / Compuesta";
+  }
+}
+
+export default function NewProjectPage() {
+  const router = useRouter();
+  const { addProject } = useInvestCore();
+
+  const [templateType, setTemplateType] =
+    useState<ProjectTemplateType>("real_estate_dev");
+  const [country, setCountry] = useState<CountryCode>("PY");
+  const [currency, setCurrency] = useState<CurrencyCode>("PYG");
+  const [name, setName] = useState("Torre Lapacho — Desarrollo en Pozo");
+  const [description, setDescription] = useState(
+    "Proyecto generado con motor cuantitativo InvestCore."
+  );
+  const [startDate, setStartDate] = useState("2026-08");
+  const [discountRateAnnual, setDiscountRateAnnual] = useState<number>(
+    COUNTRIES.PY.defaultDiscountRate
+  );
+  const [inflationRateAnnual, setInflationRateAnnual] = useState<number>(
+    COUNTRIES.PY.defaultInflationRate
+  );
+  const [params, setParams] = useState<AnyTemplateParams>(() =>
+    getDefaultTemplateParams("real_estate_dev", "PYG")
+  );
+
+  const countryCfg = COUNTRIES[country];
+
+  const handleTemplateSelect = (nextType: ProjectTemplateType) => {
+    setTemplateType(nextType);
+    setParams(getDefaultTemplateParams(nextType, currency));
+    setName(getDefaultName(nextType));
+  };
+
+  const handleCountryChange = (nextCountry: CountryCode) => {
+    const cfg = COUNTRIES[nextCountry];
+    setCountry(nextCountry);
+    setCurrency(cfg.defaultCurrency);
+    setDiscountRateAnnual(cfg.defaultDiscountRate);
+    setInflationRateAnnual(cfg.defaultInflationRate);
+    setParams(getDefaultTemplateParams(templateType, cfg.defaultCurrency));
+  };
+
+  const handleCurrencyChange = (nextCurrency: CurrencyCode) => {
+    setCurrency(nextCurrency);
+    setParams(getDefaultTemplateParams(templateType, nextCurrency));
+  };
+
+  const updateParam = (key: string, value: number | string) => {
+    setParams((prev) => ({
+      ...prev,
+      [key]: value,
+    }));
+  };
+
+  // Real-time quantitative preview powered by pure finance-engine.ts
+  const preview = useMemo(() => {
+    const draftProject = createProjectFromTemplate({
+      id: "preview-draft",
+      name: name || "Vista Previa",
+      description,
+      templateType,
+      country,
+      currency,
+      startDate,
+      discountRateAnnual,
+      inflationRateAnnual,
+      params,
+    });
+    const evaluation = evaluateProject(draftProject);
+    return { draftProject, evaluation };
+  }, [
+    name,
+    description,
+    templateType,
+    country,
+    currency,
+    startDate,
+    discountRateAnnual,
+    inflationRateAnnual,
+    params,
+  ]);
+
+  const handleCreate = (e: React.FormEvent) => {
+    e.preventDefault();
+    const id = `proj-${Date.now().toString(36)}-${Math.random()
+      .toString(36)
+      .slice(2, 6)}`;
+    const finalProject = createProjectFromTemplate({
+      id,
+      name: name.trim() || getDefaultName(templateType),
+      description,
+      templateType,
+      country,
+      currency,
+      startDate,
+      discountRateAnnual,
+      inflationRateAnnual,
+      params,
+      timestamp: new Date().toISOString(),
+    });
+    addProject(finalProject);
+    router.push(`/proyectos/${finalProject.id}`);
+  };
+
+  const ev = preview.evaluation;
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="border-b border-[#E5E7EB] pb-5">
+        <h1 className="text-xl font-semibold tracking-tight text-zinc-950 sm:text-2xl">
+          Nuevo Proyecto de Inversión
+        </h1>
+        <p className="mt-1 text-xs text-zinc-500 sm:text-sm">
+          Selecciona una plantilla sectorial, configura país y moneda, y genera
+          automáticamente la curva mensual de flujos de Mes 0 a Mes N.
+        </p>
+      </div>
+
+      {/* Step 1: Template Cards */}
+      <section aria-label="Plantillas de inversión">
+        <div className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-zinc-500">
+          1. Plantilla de Modelo Financiero
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          {TEMPLATE_CATALOG.map((tpl) => {
+            const Icon = TEMPLATE_ICONS[tpl.type];
+            const selected = templateType === tpl.type;
+            return (
+              <button
+                key={tpl.type}
+                type="button"
+                onClick={() => handleTemplateSelect(tpl.type)}
+                className={`flex flex-col justify-between rounded-lg border p-4 text-left transition-all ${
+                  selected
+                    ? "border-[#2563EB] bg-blue-50/20 ring-1 ring-[#2563EB]/20"
+                    : "border-[#E5E7EB] bg-white hover:border-zinc-300 hover:bg-[#FAFAFA]"
+                }`}
+              >
+                <div>
+                  <div className="flex items-center justify-between">
+                    <div
+                      className={`inline-flex h-8 w-8 items-center justify-center rounded-md border ${
+                        selected
+                          ? "border-blue-200 bg-blue-50 text-[#2563EB]"
+                          : "border-[#E5E7EB] bg-[#FAFAFA] text-zinc-600"
+                      }`}
+                    >
+                      <Icon className="h-4 w-4" />
+                    </div>
+                    {selected && (
+                      <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#2563EB] text-white">
+                        <Check className="h-3 w-3" />
+                      </span>
+                    )}
+                  </div>
+
+                  <h2 className="mt-3 text-sm font-semibold text-zinc-950">
+                    {tpl.title}
+                  </h2>
+                  <p className="text-[11px] font-medium text-zinc-500">
+                    {tpl.subtitle}
+                  </p>
+                  <p className="mt-2 text-xs leading-relaxed text-zinc-500">
+                    {tpl.description}
+                  </p>
+                </div>
+
+                <div className="mt-3 flex flex-wrap gap-1 pt-2 border-t border-[#E5E7EB]/70">
+                  {tpl.keyMetrics.map((m) => (
+                    <span
+                      key={m}
+                      className="rounded bg-[#FAFAFA] border border-[#E5E7EB] px-1.5 py-0.5 text-[10px] font-medium text-zinc-600"
+                    >
+                      {m}
+                    </span>
+                  ))}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Main Split: Form (Left) + Real-Time Quantitative Preview (Right) */}
+      <form
+        onSubmit={handleCreate}
+        className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start"
+      >
+        {/* Left Form Column */}
+        <div className="space-y-6 lg:col-span-7">
+          {/* Step 2: General & Regional Settings */}
+          <div className="rounded-lg border border-[#E5E7EB] bg-white p-5 space-y-4">
+            <div className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
+              2. Identificación, País y Divisa
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <label className="block space-y-1 sm:col-span-2">
+                <span className="text-xs font-medium text-zinc-700">
+                  Nombre del Proyecto
+                </span>
+                <input
+                  type="text"
+                  required
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Ej. Edificio Aurora — Asunción"
+                  className="w-full rounded-md border border-[#E5E7EB] bg-white px-3 py-2 text-sm text-zinc-950 focus:border-[#2563EB] focus:outline-none"
+                />
+              </label>
+
+              <label className="block space-y-1 sm:col-span-2">
+                <span className="text-xs font-medium text-zinc-700">
+                  Descripción / Alcance
+                </span>
+                <input
+                  type="text"
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="Breve resumen ejecutivo del proyecto..."
+                  className="w-full rounded-md border border-[#E5E7EB] bg-white px-3 py-2 text-xs text-zinc-800 focus:border-[#2563EB] focus:outline-none"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <span className="text-xs font-medium text-zinc-700">
+                  País / Marco Tributario
+                </span>
+                <select
+                  value={country}
+                  onChange={(e) =>
+                    handleCountryChange(e.target.value as CountryCode)
+                  }
+                  className="w-full rounded-md border border-[#E5E7EB] bg-white px-3 py-2 text-xs text-zinc-900 focus:border-[#2563EB] focus:outline-none"
+                >
+                  {Object.values(COUNTRIES).map((c) => (
+                    <option key={c.code} value={c.code}>
+                      {c.name} ({c.defaultCurrency})
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="block space-y-1">
+                <span className="text-xs font-medium text-zinc-700">
+                  Moneda Base del Proyecto
+                </span>
+                <select
+                  value={currency}
+                  onChange={(e) =>
+                    handleCurrencyChange(e.target.value as CurrencyCode)
+                  }
+                  className="w-full rounded-md border border-[#E5E7EB] bg-white px-3 py-2 text-xs text-zinc-900 focus:border-[#2563EB] focus:outline-none"
+                >
+                  {Object.values(CURRENCIES).map((cur) => (
+                    <option key={cur.code} value={cur.code}>
+                      {cur.code} — {cur.name} ({cur.symbol})
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="block space-y-1">
+                <span className="text-xs font-medium text-zinc-700">
+                  Mes de Inicio (Mes 0)
+                </span>
+                <input
+                  type="month"
+                  value={startDate}
+                  onChange={(e) => setStartDate(e.target.value)}
+                  className="w-full rounded-md border border-[#E5E7EB] bg-white px-3 py-2 text-xs tabular-nums text-zinc-900 focus:border-[#2563EB] focus:outline-none"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <span className="text-xs font-medium text-zinc-700">
+                  <FinanceTerm
+                    termKey="wacc"
+                    label="Tasa de Descuento Anual (%)"
+                  />
+                </span>
+                <input
+                  type="number"
+                  step="0.25"
+                  min="0"
+                  max="100"
+                  value={discountRateAnnual}
+                  onChange={(e) =>
+                    setDiscountRateAnnual(parseFloat(e.target.value) || 0)
+                  }
+                  className="w-full rounded-md border border-[#E5E7EB] bg-white px-3 py-2 text-xs tabular-nums text-zinc-900 focus:border-[#2563EB] focus:outline-none"
+                />
+              </label>
+            </div>
+
+            {/* Regional tax reference pill */}
+            <div className="rounded-md border border-[#E5E7EB] bg-[#FAFAFA] px-3.5 py-2.5 text-[11px] text-zinc-600">
+              <strong className="font-semibold text-zinc-800">
+                Referencia Fiscal {countryCfg.name}:
+              </strong>{" "}
+              {countryCfg.vatNote} · {countryCfg.incomeTaxNote}.
+            </div>
+          </div>
+
+          {/* Step 3: Template-specific parameters */}
+          <div className="rounded-lg border border-[#E5E7EB] bg-white p-5 space-y-4">
+            <div className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
+              3. Parámetros Cuantitativos ({currency})
+            </div>
+
+            {templateType === "real_estate_dev" && (
+              <RealEstateDevFields
+                params={params as RealEstateDevParams}
+                currency={currency}
+                onChange={updateParam}
+              />
+            )}
+
+            {templateType === "rental_property" && (
+              <RentalPropertyFields
+                params={params as RentalPropertyParams}
+                currency={currency}
+                onChange={updateParam}
+              />
+            )}
+
+            {templateType === "operating_business" && (
+              <OperatingBusinessFields
+                params={params as OperatingBusinessParams}
+                currency={currency}
+                onChange={updateParam}
+              />
+            )}
+
+            {templateType === "financial_investment" && (
+              <FinancialInvestmentFields
+                params={params as FinancialInvestmentParams}
+                currency={currency}
+                onChange={(k, v) => {
+                  updateParam(k, v);
+                  if (k === "expectedInflationPercent" && typeof v === "number") {
+                    setInflationRateAnnual(v);
+                  }
+                }}
+              />
+            )}
+          </div>
+        </div>
+
+        {/* Right Sticky Quantitative Preview Panel */}
+        <div className="space-y-4 lg:col-span-5 lg:sticky lg:top-20">
+          <div className="rounded-lg border border-[#E5E7EB] bg-white p-5 space-y-4">
+            <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-3">
+              <div>
+                <h2 className="text-sm font-semibold text-zinc-950">
+                  Simulación en Tiempo Real
+                </h2>
+                <p className="text-[11px] text-zinc-500">
+                  Calculado con motor determinístico ({ev.totalPeriodsCount}{" "}
+                  períodos)
+                </p>
+              </div>
+              <span className="rounded border border-[#E5E7EB] bg-[#FAFAFA] px-2 py-0.5 font-mono text-[11px] font-medium text-zinc-700">
+                {currency}
+              </span>
+            </div>
+
+            {/* Key simulated metrics */}
+            <div className="grid grid-cols-2 gap-3">
+              <div className="rounded-md border border-[#E5E7EB] bg-[#FAFAFA] p-3">
+                <div className="text-[11px] text-zinc-500">
+                  <FinanceTerm termKey="tir" label="TIR Anual Proyectada" />
+                </div>
+                <div
+                  className={`mt-1 text-lg font-semibold tabular-nums ${
+                    ev.baselineIRRAnnual !== null &&
+                    ev.baselineIRRAnnual * 100 >= discountRateAnnual
+                      ? "text-[#10B981]"
+                      : "text-zinc-950"
+                  }`}
+                >
+                  {formatPercent(ev.baselineIRRAnnual)}
+                </div>
+              </div>
+
+              <div className="rounded-md border border-[#E5E7EB] bg-[#FAFAFA] p-3">
+                <div className="text-[11px] text-zinc-500">
+                  <FinanceTerm termKey="van" label="VAN (NPV)" />
+                </div>
+                <div
+                  className={`mt-1 text-lg font-semibold tabular-nums ${
+                    ev.baselineNPV >= 0 ? "text-[#10B981]" : "text-[#EF4444]"
+                  }`}
+                >
+                  {formatCurrency(ev.baselineNPV, currency, {
+                    compact: true,
+                    signed: true,
+                  })}
+                </div>
+              </div>
+
+              <div className="rounded-md border border-[#E5E7EB] bg-[#FAFAFA] p-3">
+                <div className="text-[11px] text-zinc-500">
+                  <FinanceTerm termKey="payback-simple" label="Payback Simple" />
+                </div>
+                <div className="mt-1 text-sm font-semibold tabular-nums text-zinc-950">
+                  {formatMonths(ev.baselineSimplePayback)}
+                </div>
+                <div className="text-[10px] text-zinc-400 tabular-nums">
+                  Desc.: {formatMonths(ev.baselineDiscountedPayback)}
+                </div>
+              </div>
+
+              <div className="rounded-md border border-[#E5E7EB] bg-[#FAFAFA] p-3">
+                <div className="text-[11px] text-zinc-500">
+                  <FinanceTerm termKey="roi" label="ROI Total" />
+                </div>
+                <div className="mt-1 text-sm font-semibold tabular-nums text-zinc-950">
+                  {formatPercent(ev.baselineTotalROI)}
+                </div>
+                <div className="text-[10px] text-zinc-400 tabular-nums">
+                  Anualizado: {formatPercent(ev.baselineAnnualizedROI)}
+                </div>
+              </div>
+            </div>
+
+            {/* Template-specific highlight rows */}
+            <div className="divide-y divide-[#E5E7EB] rounded-md border border-[#E5E7EB] text-xs">
+              <div className="flex items-center justify-between px-3 py-2">
+                <span className="text-zinc-500">CAPEX Presupuestado</span>
+                <span className="font-semibold tabular-nums text-zinc-900">
+                  {formatCurrency(ev.capexPlanned, currency)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between px-3 py-2">
+                <span className="text-zinc-500">Flujo Neto Total</span>
+                <span
+                  className={`font-semibold tabular-nums ${
+                    ev.baselineTotalNet >= 0
+                      ? "text-[#10B981]"
+                      : "text-[#EF4444]"
+                  }`}
+                >
+                  {formatCurrency(ev.baselineTotalNet, currency, {
+                    signed: true,
+                  })}
+                </span>
+              </div>
+
+              {ev.capRate !== null && (
+                <div className="flex items-center justify-between px-3 py-2">
+                  <span className="text-zinc-500">
+                    <FinanceTerm termKey="cap-rate" label="Cap Rate" /> /{" "}
+                    <FinanceTerm termKey="cash-on-cash" label="CoC" />
+                  </span>
+                  <span className="font-semibold tabular-nums text-zinc-900">
+                    {formatPercent(ev.capRate)} ·{" "}
+                    {formatPercent(ev.cashOnCash)}
+                  </span>
+                </div>
+              )}
+
+              {ev.noiAnnual !== null && (
+                <div className="flex items-center justify-between px-3 py-2">
+                  <span className="text-zinc-500">
+                    <FinanceTerm termKey="noi" label="NOI Anual" />
+                  </span>
+                  <span className="font-semibold tabular-nums text-zinc-900">
+                    {formatCurrency(ev.noiAnnual, currency)}
+                  </span>
+                </div>
+              )}
+
+              {ev.breakEvenMonthlyRevenue !== null && (
+                <div className="flex items-center justify-between px-3 py-2">
+                  <span className="text-zinc-500">
+                    <FinanceTerm
+                      termKey="punto-equilibrio"
+                      label="Punto de Equilibrio"
+                    />
+                  </span>
+                  <span className="font-semibold tabular-nums text-zinc-900">
+                    {formatCurrency(ev.breakEvenMonthlyRevenue, currency)} / mes
+                  </span>
+                </div>
+              )}
+
+              {templateType === "financial_investment" &&
+                ev.realAnnualReturn !== null && (
+                  <div className="flex items-center justify-between px-3 py-2">
+                    <span className="text-zinc-500">
+                      Rendimiento Nominal vs. Real
+                    </span>
+                    <span className="font-semibold tabular-nums text-zinc-900">
+                      {formatPercent(ev.nominalAnnualReturn)} nom. ·{" "}
+                      <span
+                        className={
+                          ev.realAnnualReturn >= 0
+                            ? "text-[#10B981]"
+                            : "text-[#EF4444]"
+                        }
+                      >
+                        {formatPercent(ev.realAnnualReturn)} real
+                      </span>
+                    </span>
+                  </div>
+                )}
+            </div>
+
+            {/* Sample generated periods */}
+            <div>
+              <div className="mb-1.5 text-[11px] font-medium text-zinc-500">
+                Muestra del Flujo Generado (Mes 0 a Mes{" "}
+                {ev.periods.length - 1})
+              </div>
+              <div className="overflow-hidden rounded-md border border-[#E5E7EB]">
+                <table className="w-full text-[11px]">
+                  <thead className="bg-[#FAFAFA] text-zinc-500">
+                    <tr>
+                      <th className="px-2.5 py-1.5 text-left font-medium">
+                        Período
+                      </th>
+                      <th className="px-2.5 py-1.5 text-right font-medium">
+                        Flujo Neto
+                      </th>
+                      <th className="px-2.5 py-1.5 text-right font-medium">
+                        Acumulado
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E5E7EB]">
+                    {[
+                      ...ev.periods.slice(0, 4),
+                      ...(ev.periods.length > 6
+                        ? ev.periods.slice(-2)
+                        : ev.periods.slice(4)),
+                    ].map((row) => (
+                      <tr key={row.periodId} className="bg-white">
+                        <td className="px-2.5 py-1.5 text-zinc-700 truncate max-w-[140px]">
+                          {row.label}
+                        </td>
+                        <td
+                          className={`px-2.5 py-1.5 text-right tabular-nums font-medium ${
+                            row.plannedNet >= 0
+                              ? "text-[#10B981]"
+                              : "text-zinc-700"
+                          }`}
+                        >
+                          {formatCurrency(row.plannedNet, currency, {
+                            compact: true,
+                            signed: true,
+                          })}
+                        </td>
+                        <td className="px-2.5 py-1.5 text-right tabular-nums text-zinc-500">
+                          {formatCurrency(row.plannedCumulative, currency, {
+                            compact: true,
+                            signed: true,
+                          })}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              className="flex w-full items-center justify-center gap-2 rounded-md bg-[#2563EB] px-4 py-2.5 text-xs font-semibold text-white hover:bg-blue-700 transition-colors"
+            >
+              Crear Proyecto y Abrir Control Real
+              <ArrowRight className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+/* ==================== Template Parameter Fieldsets ==================== */
+
+function NumberInput({
+  label,
+  value,
+  onChange,
+  step = "any",
+  min = 0,
+  suffix,
+}: {
+  label: React.ReactNode;
+  value: number;
+  onChange: (val: number) => void;
+  step?: string | number;
+  min?: number;
+  suffix?: string;
+}) {
+  return (
+    <label className="block space-y-1">
+      <span className="text-xs font-medium text-zinc-700">{label}</span>
+      <div className="relative">
+        <input
+          type="number"
+          step={step}
+          min={min}
+          value={Number.isFinite(value) ? value : 0}
+          onChange={(e) => onChange(parseFloat(e.target.value) || 0)}
+          className="w-full rounded-md border border-[#E5E7EB] bg-white px-3 py-2 text-xs tabular-nums text-zinc-950 focus:border-[#2563EB] focus:outline-none"
+        />
+        {suffix && (
+          <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] text-zinc-400">
+            {suffix}
+          </span>
+        )}
+      </div>
+    </label>
+  );
+}
+
+function RealEstateDevFields({
+  params,
+  currency,
+  onChange,
+}: {
+  params: RealEstateDevParams;
+  currency: CurrencyCode;
+  onChange: (k: string, v: number | string) => void;
+}) {
+  return (
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <NumberInput
+        label={`Costo de Terreno (${currency})`}
+        value={params.landCost}
+        onChange={(v) => onChange("landCost", v)}
+        step={currency === "PYG" ? 10000000 : 1000}
+      />
+      <NumberInput
+        label={`Costo de Construcción / m² (${currency})`}
+        value={params.constructionCostPerM2}
+        onChange={(v) => onChange("constructionCostPerM2", v)}
+        step={currency === "PYG" ? 50000 : 10}
+      />
+      <NumberInput
+        label="Superficie Vendible (m²)"
+        value={params.sellableAreaM2}
+        onChange={(v) => onChange("sellableAreaM2", v)}
+        step={10}
+        suffix="m²"
+      />
+      <NumberInput
+        label={`Precio de Venta / m² (${currency})`}
+        value={params.salePricePerM2}
+        onChange={(v) => onChange("salePricePerM2", v)}
+        step={currency === "PYG" ? 50000 : 10}
+      />
+      <NumberInput
+        label="Duración de Obra (meses)"
+        value={params.durationMonths}
+        onChange={(v) => onChange("durationMonths", v)}
+        min={3}
+        step={1}
+        suffix="meses"
+      />
+      <label className="block space-y-1">
+        <span className="text-xs font-medium text-zinc-700">
+          Curva de Desembolsos de Obra
+        </span>
+        <select
+          value={params.disbursementCurve}
+          onChange={(e) =>
+            onChange("disbursementCurve", e.target.value as DisbursementCurve)
+          }
+          className="w-full rounded-md border border-[#E5E7EB] bg-white px-3 py-2 text-xs text-zinc-900 focus:border-[#2563EB] focus:outline-none"
+        >
+          <option value="curva_s">Curva S (estándar obra)</option>
+          <option value="uniforme">Uniforme mensual</option>
+          <option value="acelerada">Acelerada inicial</option>
+        </select>
+      </label>
+      <NumberInput
+        label={
+          <FinanceTerm
+            termKey="tasa-absorcion"
+            label="Porcentaje de Preventa (%)"
+          />
+        }
+        value={params.presalePercent}
+        onChange={(v) => onChange("presalePercent", Math.min(100, v))}
+        step={1}
+        suffix="%"
+      />
+      <NumberInput
+        label="Gastos Comerciales y Comisiones (%)"
+        value={params.commercialExpensePercent}
+        onChange={(v) => onChange("commercialExpensePercent", v)}
+        step={0.5}
+        suffix="%"
+      />
+    </div>
+  );
+}
+
+function RentalPropertyFields({
+  params,
+  currency,
+  onChange,
+}: {
+  params: RentalPropertyParams;
+  currency: CurrencyCode;
+  onChange: (k: string, v: number | string) => void;
+}) {
+  return (
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <NumberInput
+        label={`Precio de Adquisición (${currency})`}
+        value={params.acquisitionPrice}
+        onChange={(v) => onChange("acquisitionPrice", v)}
+        step={currency === "PYG" ? 10000000 : 1000}
+      />
+      <NumberInput
+        label={`Gastos de Escritura y Reforma (${currency})`}
+        value={params.closingAndRenovation}
+        onChange={(v) => onChange("closingAndRenovation", v)}
+        step={currency === "PYG" ? 5000000 : 500}
+      />
+      <NumberInput
+        label={`Alquiler Mensual Estimado (${currency})`}
+        value={params.monthlyRent}
+        onChange={(v) => onChange("monthlyRent", v)}
+        step={currency === "PYG" ? 100000 : 50}
+      />
+      <NumberInput
+        label="Vacancia Anual Estimada (%)"
+        value={params.annualVacancyPercent}
+        onChange={(v) => onChange("annualVacancyPercent", Math.min(90, v))}
+        step={0.5}
+        suffix="%"
+      />
+      <NumberInput
+        label={
+          <FinanceTerm
+            termKey="opex"
+            label={`OPEX Mensual — Mantenimiento/Imp. (${currency})`}
+          />
+        }
+        value={params.monthlyOpex}
+        onChange={(v) => onChange("monthlyOpex", v)}
+        step={currency === "PYG" ? 100000 : 25}
+      />
+      <NumberInput
+        label={<FinanceTerm termKey="ltv" label="Financiamiento / Deuda (%)" />}
+        value={params.financedPercent}
+        onChange={(v) => onChange("financedPercent", Math.min(90, v))}
+        step={5}
+        suffix="%"
+      />
+      <NumberInput
+        label="Tasa Anual del Préstamo (%)"
+        value={params.annualLoanRate}
+        onChange={(v) => onChange("annualLoanRate", v)}
+        step={0.25}
+        suffix="%"
+      />
+      <NumberInput
+        label="Horizonte de Evaluación (meses)"
+        value={params.horizonMonths}
+        onChange={(v) => onChange("horizonMonths", v)}
+        min={6}
+        step={6}
+        suffix="meses"
+      />
+      <NumberInput
+        label="Apreciación / Ajuste Anual (%)"
+        value={params.annualAppreciationPercent}
+        onChange={(v) => onChange("annualAppreciationPercent", v)}
+        step={0.25}
+        suffix="%"
+      />
+      <label className="block space-y-1">
+        <span className="text-xs font-medium text-zinc-700">
+          Incluir Venta Residual al Final
+        </span>
+        <select
+          value={params.includeExitSale}
+          onChange={(e) => onChange("includeExitSale", Number(e.target.value))}
+          className="w-full rounded-md border border-[#E5E7EB] bg-white px-3 py-2 text-xs text-zinc-900 focus:border-[#2563EB] focus:outline-none"
+        >
+          <option value={1}>Sí, incluir valor de salida en Mes N</option>
+          <option value={0}>No, evaluar solo flujos de alquiler</option>
+        </select>
+      </label>
+    </div>
+  );
+}
+
+function OperatingBusinessFields({
+  params,
+  currency,
+  onChange,
+}: {
+  params: OperatingBusinessParams;
+  currency: CurrencyCode;
+  onChange: (k: string, v: number | string) => void;
+}) {
+  return (
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <NumberInput
+        label={
+          <FinanceTerm
+            termKey="capex"
+            label={`CAPEX Inicial Equipamiento (${currency})`}
+          />
+        }
+        value={params.initialCapex}
+        onChange={(v) => onChange("initialCapex", v)}
+        step={currency === "PYG" ? 5000000 : 1000}
+      />
+      <NumberInput
+        label={`Capital de Trabajo Inicial (${currency})`}
+        value={params.workingCapital}
+        onChange={(v) => onChange("workingCapital", v)}
+        step={currency === "PYG" ? 2000000 : 500}
+      />
+      <NumberInput
+        label={`Ingresos Mensuales Iniciales (${currency})`}
+        value={params.initialMonthlyRevenue}
+        onChange={(v) => onChange("initialMonthlyRevenue", v)}
+        step={currency === "PYG" ? 1000000 : 500}
+      />
+      <NumberInput
+        label="Crecimiento Mensual Proyectado (%)"
+        value={params.monthlyGrowthPercent}
+        onChange={(v) => onChange("monthlyGrowthPercent", v)}
+        step={0.5}
+        suffix="% / mes"
+      />
+      <NumberInput
+        label="Costo de Ventas Variable (%)"
+        value={params.variableCostPercent}
+        onChange={(v) => onChange("variableCostPercent", Math.min(99, v))}
+        step={1}
+        suffix="%"
+      />
+      <NumberInput
+        label={
+          <FinanceTerm
+            termKey="opex"
+            label={`Gastos Fijos Mensuales (${currency})`}
+          />
+        }
+        value={params.fixedMonthlyOpex}
+        onChange={(v) => onChange("fixedMonthlyOpex", v)}
+        step={currency === "PYG" ? 500000 : 100}
+      />
+      <NumberInput
+        label="Horizonte de Evaluación (meses)"
+        value={params.horizonMonths}
+        onChange={(v) => onChange("horizonMonths", v)}
+        min={6}
+        step={6}
+        suffix="meses"
+      />
+    </div>
+  );
+}
+
+function FinancialInvestmentFields({
+  params,
+  currency,
+  onChange,
+}: {
+  params: FinancialInvestmentParams;
+  currency: CurrencyCode;
+  onChange: (k: string, v: number | string) => void;
+}) {
+  return (
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <NumberInput
+        label={`Capital Inicial (${currency})`}
+        value={params.initialCapital}
+        onChange={(v) => onChange("initialCapital", v)}
+        step={currency === "PYG" ? 5000000 : 1000}
+      />
+      <NumberInput
+        label={`Aportes Periódicos Mensuales (${currency})`}
+        value={params.monthlyContribution}
+        onChange={(v) => onChange("monthlyContribution", v)}
+        step={currency === "PYG" ? 500000 : 100}
+      />
+      <NumberInput
+        label="Tasa de Rendimiento Anual Esperada — TEA (%)"
+        value={params.expectedAnnualTeaPercent}
+        onChange={(v) => onChange("expectedAnnualTeaPercent", v)}
+        step={0.25}
+        suffix="% anual"
+      />
+      <NumberInput
+        label="Inflación Anual Estimada (%)"
+        value={params.expectedInflationPercent}
+        onChange={(v) => onChange("expectedInflationPercent", v)}
+        step={0.2}
+        suffix="% anual"
+      />
+      <NumberInput
+        label="Plazo / Horizonte (meses)"
+        value={params.horizonMonths}
+        onChange={(v) => onChange("horizonMonths", v)}
+        min={6}
+        step={6}
+        suffix="meses"
+      />
+    </div>
+  );
+}

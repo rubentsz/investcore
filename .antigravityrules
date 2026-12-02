@@ -1,0 +1,29 @@
+# InvestCore — Engineering, Quantitative & UI/UX Conventions
+
+## 1. Architecture & Stack
+- **Framework:** Next.js App Router, React 19, TypeScript (`strict: true`, zero `any`).
+- **Styling:** Tailwind CSS v4 with semantic design tokens defined in `src/app/globals.css`.
+- **Icons & Charts:** `lucide-react` exclusively for icons; `recharts` exclusively for financial visualizations.
+- **Persistence:** Dual-mode repository (`src/lib/storage.ts`):
+  - **Supabase Mode:** Active automatically when `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` are configured (schema in `supabase/schema.sql`).
+  - **Local / Demo Mode:** Zero-config `localStorage` persistence preloaded with realistic multi-currency seed projects (`src/lib/seed-data.ts`).
+
+## 2. Quantitative Finance Rigor
+- **Single Source of Truth:** All financial formulas MUST live as pure, deterministic functions inside `src/lib/finance-engine.ts`. Never approximate KPIs inside UI components or chart callbacks.
+- **Compounding Precision:** Convert annual effective discount rates to monthly effective rates via `r_m = (1 + r_a)^(1/12) - 1`, and annualize monthly IRR via `r_a = (1 + r_m)^12 - 1`.
+- **IRR Convergence:** Use Newton-Raphson with multi-seed initialization and an automatic Bisection fallback across bracketed intervals so non-conventional cashflows converge deterministically or cleanly return `null`.
+- **Dynamic Forecast (Actuals + Remaining Plan):** Closed periods (or periods with recorded actuals) combine seamlessly with remaining planned periods to produce live Forecast IRR, Forecast NPV, and Forecast Payback vs. the original Baseline.
+
+## 3. Financial Minimalism UI/UX (Linear / Stripe / Mercury)
+- **Surfaces:** Pure white canvas (`#FFFFFF`), ultra-soft secondary surfaces (`#FAFAFA`), crisp 1px borders (`#E5E7EB`). No dark gradients, no glowing neon borders, no decorative clutter.
+- **Typography:** Clean geometric sans-serif (`Geist`) with `font-variant-numeric: tabular-nums` (`tabular-nums`) mandatory on every monetary figure, KPI, percentage, and table cell.
+- **Strict Semantic Palette:**
+  - Neutral UI: `zinc` / `slate`
+  - Favorable variance & positive returns ONLY: Emerald (`#10B981`)
+  - Cost overruns & negative variance ONLY: Coral Red (`#EF4444`)
+  - Primary actions & active focus: Cobalt Blue (`#2563EB`)
+- **Contextual Education:** Every financial metric header or input label referencing a technical concept must wrap or pair with `<FinanceTerm termKey="..." />` linked to `src/lib/glossary-data.ts`.
+
+## 4. Multi-Currency & Hydration Discipline
+- Format all currency values via `Intl.NumberFormat` in `src/lib/currency.ts` (0 decimals for zero-decimal currencies like `PYG`/`CLP`; 2 decimals for `USD`/`EUR`/`BRL`/`ARS`).
+- Guard browser-only storage (`localStorage`) reads inside `useEffect` or client-only hydration boundaries so SSR and initial client renders never trigger React hydration mismatches.
