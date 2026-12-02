@@ -35,6 +35,7 @@ interface DbProjectRow {
   fixed_monthly_costs: number | null;
   variable_margin_ratio: number | null;
   product_mix?: InvestmentProject["productMix"] | null;
+  cap_table?: InvestmentProject["capTable"] | null;
   template_params: Record<string, number | string> | null;
   created_at: string;
   updated_at: string;
@@ -94,6 +95,7 @@ function mapDbToProject(row: DbProjectRow): InvestmentProject {
         ? Number(row.variable_margin_ratio)
         : undefined,
     productMix: row.product_mix ?? undefined,
+    capTable: row.cap_table ?? undefined,
     templateParams: row.template_params ?? {},
     periods: (row.cashflow_periods ?? [])
       .map((p) => ({
@@ -199,6 +201,7 @@ export async function persistProjectUpsert(
       fixed_monthly_costs: project.fixedMonthlyCosts ?? null,
       variable_margin_ratio: project.variableMarginRatio ?? null,
       product_mix: project.productMix ?? null,
+      cap_table: project.capTable ?? null,
       template_params: project.templateParams,
       updated_at: project.updatedAt,
     });

@@ -248,6 +248,51 @@ export const GLOSSARY_TERMS: GlossaryTerm[] = [
     example:
       "Si un edificio de 24 departamentos vende 6 unidades en sus primeros 3 meses, su ritmo es de 2 unidades/mes (8,3% mensual del inventario).",
   },
+  {
+    id: "moic",
+    term: "Múltiplo sobre Capital Invertido",
+    acronym: "MOIC",
+    category: "Rentabilidad",
+    shortDefinition:
+      "Cuántas veces recupera un inversor el capital efectivamente aportado al proyecto, expresado como múltiplo (ej. 1,85x).",
+    detailedExplanation:
+      "El MOIC (Multiple on Invested Capital o Equity Multiple) divide el total de distribuciones recibidas entre el total de capital aportado (Cash Calls). Complementa a la TIR porque mide la creación absoluta de riqueza sin depender de la duración del proyecto.",
+    formula: "MOIC = Distribuciones Totales Recibidas / Capital Total Aportado",
+    interpretationRule:
+      "Un MOIC de 1,00x equivale a recuperar el capital sin ganancia. En desarrollos inmobiliarios suele buscarse 1,40x a 2,00x+ según plazo y riesgo.",
+    example:
+      "Si un socio aporta US$ 100.000 en cuotas y recibe US$ 165.000 totales al cierre, su MOIC es 1,65x (+65% neto).",
+  },
+  {
+    id: "monte-carlo",
+    term: "Simulación Monte Carlo",
+    acronym: "Monte Carlo",
+    category: "Riesgo y Valoración",
+    shortDefinition:
+      "Método cuantitativo que ejecuta cientos o miles de escenarios aleatorios controlados para medir la probabilidad de éxito de una inversión.",
+    detailedExplanation:
+      "En lugar de evaluar un único escenario estático, InvestCore ejecuta 1.000 iteraciones determinísticas variando ingresos, costos y posibles retrasos en cobros futuros. Permite conocer la probabilidad de obtener VAN > 0 y los percentiles P10 (pesimista), P50 (mediana) y P90 (optimista).",
+    formula: "Prob(VAN > 0) = (Iteraciones con VAN > 0 / N Iteraciones) × 100",
+    interpretationRule:
+      "Una inversión robusta suele exhibir una probabilidad de VAN > 0 superior al 75%–80% y un percentil P10 manejable.",
+    example:
+      "Con ±15% de volatilidad en ventas y ±10% en costos de obra, un proyecto con P50 de +US$ 210k y 88% de probabilidad de VAN > 0 muestra un perfil de riesgo sólido.",
+  },
+  {
+    id: "waterfall",
+    term: "Cascada de Distribución y Retorno Preferente",
+    acronym: "Waterfall",
+    category: "Inmobiliario",
+    shortDefinition:
+      "Regla contractual de reparto de utilidades entre inversores (LP) y desarrollador/operador (GP) con prioridad de retorno preferente y promote.",
+    detailedExplanation:
+      "En proyectos con socios, el Waterfall protege primero a quienes aportan capital devolviendo el Retorno Preferente anual (Hurdle) y el 100% del capital invertido. Solo sobre el excedente de ganancia se paga un Promote (Carry) adicional al desarrollador u operador por su gestión.",
+    formula: "1. Retorno Preferente (Hurdle) → 2. Devolución Capital → 3. Excedente: Promote GP + Pro-rata LP",
+    interpretationRule:
+      "Alinea incentivos: el operador (GP) maximiza su ganancia solo si el proyecto supera el retorno preferente comprometido a los inversores (LP).",
+    example:
+      "Con 8% de retorno preferente y 20% de promote al desarrollador, los inversores cobran primero su capital + 8% anual y el excedente se reparte 20% al GP y 80% a prorrata.",
+  },
 ];
 
 export const GLOSSARY_MAP: Record<string, GlossaryTerm> = Object.fromEntries(

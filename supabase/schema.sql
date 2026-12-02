@@ -35,6 +35,7 @@ create table if not exists public.projects (
   fixed_monthly_costs numeric(18, 2),
   variable_margin_ratio numeric(8, 6),
   product_mix jsonb,
+  cap_table jsonb,
   template_params jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()

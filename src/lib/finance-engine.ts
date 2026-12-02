@@ -1,14 +1,25 @@
 import type {
+  CapTableConfig,
+  CapTableEvaluation,
+  CurrencyCode,
   DebtAmortizationRow,
   DebtAmortizationSummary,
+  ExchangeRates,
   InvestmentProject,
+  MonteCarloConfig,
+  MonteCarloHistogramBin,
+  MonteCarloResult,
+  PartnerEvaluation,
   PeriodEvaluation,
   ProductMixItem,
   ProductMixSummary,
   ProjectEvaluation,
   ScenarioEvaluation,
   SensitivityCell,
+  TreasuryMonthRow,
+  TreasurySummary,
 } from "@/types/investcore";
+import { convertAmount } from "./currency";
 
 /**
  * Pure, deterministic quantitative finance engine for InvestCore.
@@ -989,4 +1000,520 @@ export function calculateSensitivityMatrix(
       };
     })
   );
+}
+
+/**
+ * Deterministic Mulberry32 PRNG for reproducible Monte Carlo simulations
+ * (zero SSR hydration drift, 100% deterministic for fixed seed).
+ */
+function createSeededRng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * Box-Muller standard normal sample N(0, 1) from a uniform PRNG.
+ */
+function sampleStandardNormal(rng: () => number): number {
+  const u1 = Math.max(1e-12, rng());
+  const u2 = rng();
+  return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+}
+
+function percentile(sortedValues: readonly number[], p: number): number {
+  if (sortedValues.length === 0) return 0;
+  const idx = (p / 100) * (sortedValues.length - 1);
+  const low = Math.floor(idx);
+  const high = Math.ceil(idx);
+  if (low === high) return sortedValues[low];
+  const weight = idx - low;
+  return sortedValues[low] * (1 - weight) + sortedValues[high] * weight;
+}
+
+/**
+ * Deterministic Seeded Monte Carlo Engine (default 1,000 iterations):
+ * Perturbs open periods' inflows & outflows with Gaussian shocks and models
+ * probabilistic collection/construction delays (0..maxDelayMonths) on future inflows.
+ */
+export function runMonteCarloSimulation(
+  project: InvestmentProject,
+  config: MonteCarloConfig
+): MonteCarloResult {
+  const iterations = Math.max(100, Math.min(5000, Math.round(config.iterations)));
+  const inflowSigma = Math.max(0, config.inflowVolatilityPct) / 100;
+  const outflowSigma = Math.max(0, config.outflowVolatilityPct) / 100;
+  const maxDelay = Math.max(0, Math.min(6, Math.round(config.maxDelayMonths)));
+  const rng = createSeededRng(config.seed ?? 20260701);
+
+  const sorted = [...project.periods].sort(
+    (a, b) => a.periodIndex - b.periodIndex
+  );
+  const rMonthly = annualPercentToMonthlyRate(project.discountRateAnnual);
+  const waccDecimal = project.discountRateAnnual / 100;
+  const baseLen = sorted.length;
+
+  const npvs: number[] = [];
+  const irrs: number[] = [];
+  let positiveNpvCount = 0;
+  let beatsWaccCount = 0;
+
+  for (let iter = 0; iter < iterations; iter++) {
+    // Systematic macro shock + mild period noise
+    const macroInflowShock = sampleStandardNormal(rng) * inflowSigma;
+    const macroOutflowShock = sampleStandardNormal(rng) * outflowSigma;
+    // Probabilistic delay (integer months between 0 and maxDelay, skewed toward smaller delays)
+    const delayMonths =
+      maxDelay > 0 ? Math.floor(Math.pow(rng(), 1.4) * (maxDelay + 1)) : 0;
+
+    const totalLen = baseLen + delayMonths;
+    const inflows = new Array<number>(totalLen).fill(0);
+    const outflows = new Array<number>(totalLen).fill(0);
+
+    for (let i = 0; i < baseLen; i++) {
+      const p = sorted[i];
+      if (p.status === "closed") {
+        inflows[i] += p.actualInflow ?? p.plannedInflow;
+        outflows[i] += p.actualOutflow ?? p.plannedOutflow;
+      } else {
+        const hasActuals = p.actualInflow !== null || p.actualOutflow !== null;
+        const baseIn = hasActuals
+          ? (p.actualInflow ?? p.plannedInflow)
+          : p.plannedInflow;
+        const baseOut = hasActuals
+          ? (p.actualOutflow ?? p.plannedOutflow)
+          : p.plannedOutflow;
+
+        // Combine systematic shock (80%) + idiosyncratic monthly noise (20%)
+        const inFactor = Math.max(
+          0.15,
+          1 + macroInflowShock + sampleStandardNormal(rng) * inflowSigma * 0.25
+        );
+        const outFactor = Math.max(
+          0.5,
+          1 + macroOutflowShock + sampleStandardNormal(rng) * outflowSigma * 0.25
+        );
+
+        const targetInIdx = i > 0 ? i + delayMonths : i;
+        inflows[targetInIdx] += baseIn * inFactor;
+        outflows[i] += baseOut * outFactor;
+      }
+    }
+
+    const rawNet = new Array<number>(totalLen);
+    for (let t = 0; t < totalLen; t++) {
+      rawNet[t] = inflows[t] - outflows[t];
+    }
+
+    const finalNet = project.applyIncomeTax
+      ? applyLossCarryforwardTax(rawNet, project.taxRateReference).afterTaxFlows
+      : rawNet;
+
+    const npv = calculateNPV(finalNet, rMonthly);
+    npvs.push(npv);
+    if (npv >= 0) positiveNpvCount += 1;
+
+    // Sample IRR on every iteration (fast Newton-Raphson convergence)
+    const irrM = calculateIRR(finalNet);
+    if (irrM !== null) {
+      const irrA = monthlyToAnnualRate(irrM);
+      if (Number.isFinite(irrA) && irrA > -0.99 && irrA < 25) {
+        irrs.push(irrA);
+        if (irrA >= waccDecimal) beatsWaccCount += 1;
+      }
+    }
+  }
+
+  npvs.sort((a, b) => a - b);
+  irrs.sort((a, b) => a - b);
+
+  const meanNPV = npvs.reduce((s, v) => s + v, 0) / npvs.length;
+  const npvP10 = percentile(npvs, 10);
+  const npvP50 = percentile(npvs, 50);
+  const npvP90 = percentile(npvs, 90);
+
+  // Build 18-bin histogram spanning P1..P99 to keep tails clean
+  const minBinVal = percentile(npvs, 1);
+  const maxBinVal = percentile(npvs, 99);
+  const binCount = 18;
+  const span = Math.max(1, maxBinVal - minBinVal);
+  const step = span / binCount;
+
+  const histogram: MonteCarloHistogramBin[] = Array.from(
+    { length: binCount },
+    (_, idx) => {
+      const binStart = minBinVal + idx * step;
+      const binEnd = binStart + step;
+      const midpoint = (binStart + binEnd) / 2;
+      return {
+        binStart,
+        binEnd,
+        midpoint,
+        count: 0,
+        isPositive: midpoint >= 0,
+      };
+    }
+  );
+
+  for (const val of npvs) {
+    const rawIdx = Math.floor((val - minBinVal) / step);
+    const clampedIdx = Math.max(0, Math.min(binCount - 1, rawIdx));
+    histogram[clampedIdx].count += 1;
+  }
+
+  return {
+    iterations,
+    probPositiveNPV: (positiveNpvCount / iterations) * 100,
+    probBeatsWacc:
+      irrs.length > 0 ? (beatsWaccCount / irrs.length) * 100 : (positiveNpvCount / iterations) * 100,
+    meanNPV,
+    npvP10,
+    npvP50,
+    npvP90,
+    irrP10: irrs.length > 0 ? percentile(irrs, 10) : null,
+    irrP50: irrs.length > 0 ? percentile(irrs, 50) : null,
+    irrP90: irrs.length > 0 ? percentile(irrs, 90) : null,
+    histogram,
+  };
+}
+
+/**
+ * Default 2-partner Cap Table configuration when none is defined yet.
+ */
+export function getDefaultCapTable(): CapTableConfig {
+  return {
+    mode: "waterfall",
+    preferredReturnAnnual: 8.0,
+    gpPromotePercent: 20,
+    partners: [
+      {
+        id: "partner-gp-1",
+        name: "Socio Operador / Desarrollador",
+        role: "GP",
+        capitalSharePercent: 30,
+      },
+      {
+        id: "partner-lp-1",
+        name: "Inversor Capitalista",
+        role: "LP",
+        capitalSharePercent: 70,
+      },
+    ],
+  };
+}
+
+/**
+ * Evaluates partner-level Cash Calls, Distributions, MOIC, and individual IRR
+ * under either Pro-Rata (pari passu) or 3-Tier Private Equity Waterfall:
+ *   Tier 1: Accrued Preferred Return (Hurdle) pro-rata
+ *   Tier 2: Return of Unreturned Capital pro-rata
+ *   Tier 3: Residual Profit -> GP Promote (Carry) + Pro-rata LP/GP remainder
+ */
+export function evaluateCapTable(
+  project: InvestmentProject,
+  evaluation?: ProjectEvaluation
+): CapTableEvaluation {
+  const ev = evaluation ?? evaluateProject(project);
+  const config = project.capTable ?? getDefaultCapTable();
+  const partners = config.partners;
+
+  const totalCapitalSharePercent = partners.reduce(
+    (sum, pt) => sum + Math.max(0, pt.capitalSharePercent),
+    0
+  );
+  const isValidSum = Math.abs(totalCapitalSharePercent - 100) < 0.05;
+  const weights = partners.map((pt) =>
+    totalCapitalSharePercent > EPSILON
+      ? Math.max(0, pt.capitalSharePercent) / totalCapitalSharePercent
+      : 1 / Math.max(1, partners.length)
+  );
+
+  // Determine GP promote split weights among GP partners
+  const gpIndices = partners
+    .map((pt, idx) => (pt.role === "GP" ? idx : -1))
+    .filter((idx) => idx >= 0);
+  const gpWeightSum = gpIndices.reduce((s, idx) => s + weights[idx], 0);
+  const gpShareOfPromote = (idx: number): number => {
+    if (gpIndices.length === 0) return weights[idx];
+    if (!gpIndices.includes(idx)) return 0;
+    return gpWeightSum > EPSILON
+      ? weights[idx] / gpWeightSum
+      : 1 / gpIndices.length;
+  };
+
+  const monthlyPrefRate = annualPercentToMonthlyRate(
+    Math.max(0, config.preferredReturnAnnual)
+  );
+  const promoteRatio =
+    config.mode === "waterfall" && gpIndices.length > 0
+      ? Math.max(0, Math.min(80, config.gpPromotePercent)) / 100
+      : 0;
+
+  const numPartners = partners.length;
+  const partnerFlows: number[][] = Array.from({ length: numPartners }, () => []);
+  const unreturnedCapital = new Array<number>(numPartners).fill(0);
+  const accruedPref = new Array<number>(numPartners).fill(0);
+
+  for (const period of ev.periods) {
+    const cf = period.effectiveForecastNet;
+
+    // Accrue preferred return monthly on unreturned capital (from period 1 onward)
+    if (period.periodIndex > 0 && config.mode === "waterfall") {
+      for (let i = 0; i < numPartners; i++) {
+        if (unreturnedCapital[i] > EPSILON) {
+          accruedPref[i] += unreturnedCapital[i] * monthlyPrefRate;
+        }
+      }
+    }
+
+    if (cf < -EPSILON) {
+      // Cash Call allocated strictly pro-rata by capital share
+      const callAmt = Math.abs(cf);
+      for (let i = 0; i < numPartners; i++) {
+        const contribution = callAmt * weights[i];
+        unreturnedCapital[i] += contribution;
+        partnerFlows[i].push(-contribution);
+      }
+    } else if (cf > EPSILON) {
+      const dist = new Array<number>(numPartners).fill(0);
+      let remaining = cf;
+
+      if (config.mode === "pro_rata") {
+        for (let i = 0; i < numPartners; i++) {
+          dist[i] = remaining * weights[i];
+        }
+        remaining = 0;
+      } else {
+        // Tier 1: Preferred Return Hurdle
+        const totalPrefOwed = accruedPref.reduce((a, b) => a + b, 0);
+        if (totalPrefOwed > EPSILON && remaining > EPSILON) {
+          const prefPaid = Math.min(remaining, totalPrefOwed);
+          for (let i = 0; i < numPartners; i++) {
+            const share = accruedPref[i] / totalPrefOwed;
+            const amt = prefPaid * share;
+            dist[i] += amt;
+            accruedPref[i] = Math.max(0, accruedPref[i] - amt);
+          }
+          remaining -= prefPaid;
+        }
+
+        // Tier 2: Return of Invested Capital
+        const totalCapOwed = unreturnedCapital.reduce((a, b) => a + b, 0);
+        if (totalCapOwed > EPSILON && remaining > EPSILON) {
+          const capPaid = Math.min(remaining, totalCapOwed);
+          for (let i = 0; i < numPartners; i++) {
+            const share = unreturnedCapital[i] / totalCapOwed;
+            const amt = capPaid * share;
+            dist[i] += amt;
+            unreturnedCapital[i] = Math.max(0, unreturnedCapital[i] - amt);
+          }
+          remaining -= capPaid;
+        }
+
+        // Tier 3: Excess Profit -> GP Promote + Pro-rata split of remainder
+        if (remaining > EPSILON) {
+          const promotePool = remaining * promoteRatio;
+          const commonPool = remaining - promotePool;
+          for (let i = 0; i < numPartners; i++) {
+            dist[i] += commonPool * weights[i] + promotePool * gpShareOfPromote(i);
+          }
+          remaining = 0;
+        }
+      }
+
+      for (let i = 0; i < numPartners; i++) {
+        partnerFlows[i].push(dist[i]);
+      }
+    } else {
+      for (let i = 0; i < numPartners; i++) {
+        partnerFlows[i].push(0);
+      }
+    }
+  }
+
+  let totalContributed = 0;
+  let totalDistributed = 0;
+
+  const rawPartnerEvals = partners.map((pt, i) => {
+    const flows = partnerFlows[i];
+    const contributed = flows
+      .filter((f) => f < 0)
+      .reduce((s, f) => s + Math.abs(f), 0);
+    const distributed = flows
+      .filter((f) => f > 0)
+      .reduce((s, f) => s + f, 0);
+    const netProfit = distributed - contributed;
+    const moic = contributed > EPSILON ? distributed / contributed : null;
+    const irrM = calculateIRR(flows);
+    const irrAnnual = irrM !== null ? monthlyToAnnualRate(irrM) : null;
+
+    totalContributed += contributed;
+    totalDistributed += distributed;
+
+    return {
+      partnerId: pt.id,
+      name: pt.name,
+      role: pt.role,
+      capitalSharePercent: pt.capitalSharePercent,
+      capitalContributed: contributed,
+      totalDistributed: distributed,
+      netProfit,
+      moic,
+      irrAnnual,
+      profitSharePercent: 0,
+    };
+  });
+
+  const totalNetProfit = totalDistributed - totalContributed;
+  const partnerEvals: PartnerEvaluation[] = rawPartnerEvals.map((pe) => ({
+    ...pe,
+    profitSharePercent:
+      Math.abs(totalNetProfit) > EPSILON
+        ? (pe.netProfit / totalNetProfit) * 100
+        : pe.capitalSharePercent,
+  }));
+
+  return {
+    mode: config.mode,
+    totalCapitalSharePercent: Math.round(totalCapitalSharePercent * 100) / 100,
+    isValidSum,
+    totalContributed,
+    totalDistributed,
+    totalNetProfit,
+    partners: partnerEvals,
+  };
+}
+
+const SHORT_MONTHS = [
+  "Ene",
+  "Feb",
+  "Mar",
+  "Abr",
+  "May",
+  "Jun",
+  "Jul",
+  "Ago",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dic",
+];
+
+function addMonthsToStartDate(startDate: string, offset: number): {
+  monthKey: string;
+  label: string;
+} {
+  const [yStr, mStr] = startDate.split("-");
+  const baseY = Number(yStr) || 2026;
+  const baseM = (Number(mStr) || 1) - 1;
+  const total = baseM + offset;
+  const year = baseY + Math.floor(total / 12);
+  const monthIdx = ((total % 12) + 12) % 12;
+  const monthKey = `${year}-${String(monthIdx + 1).padStart(2, "0")}`;
+  const label = `${SHORT_MONTHS[monthIdx]} ${year}`;
+  return { monthKey, label };
+}
+
+/**
+ * Aligns multiple projects onto a unified real calendar timeline (YYYY-MM),
+ * converts every project's live forecast net cashflow into targetCurrency,
+ * and computes Peak Funding Required, Cash Calls, and Treasury Balance with Initial Cash.
+ */
+export function evaluateConsolidatedTreasury(
+  projects: readonly InvestmentProject[],
+  targetCurrency: CurrencyCode,
+  exchangeRates: ExchangeRates,
+  initialCash: number
+): TreasurySummary {
+  const monthMap = new Map<
+    string,
+    { label: string; byProject: Record<string, number> }
+  >();
+
+  for (const project of projects) {
+    const ev = evaluateProject(project);
+    for (const p of ev.periods) {
+      const { monthKey, label } = addMonthsToStartDate(
+        project.startDate,
+        p.periodIndex
+      );
+      const convertedNet = convertAmount(
+        p.effectiveForecastNet,
+        project.currency,
+        targetCurrency,
+        exchangeRates
+      );
+
+      let entry = monthMap.get(monthKey);
+      if (!entry) {
+        entry = { label, byProject: {} };
+        monthMap.set(monthKey, entry);
+      }
+      entry.byProject[project.id] =
+        (entry.byProject[project.id] ?? 0) + convertedNet;
+    }
+  }
+
+  const sortedKeys = Array.from(monthMap.keys()).sort();
+  let cumulativeWithoutCash = 0;
+  let treasuryBalance = initialCash;
+
+  let peakFundingRequired = 0;
+  let peakFundingMonth: string | null = null;
+  let lowestTreasuryBalance = initialCash;
+  let lowestBalanceMonth: string | null = null;
+  let totalCashCalls = 0;
+  let totalSurplusDistributions = 0;
+
+  const months: TreasuryMonthRow[] = sortedKeys.map((monthKey) => {
+    const entry = monthMap.get(monthKey)!;
+    const totalNet = Object.values(entry.byProject).reduce((a, b) => a + b, 0);
+
+    cumulativeWithoutCash += totalNet;
+    treasuryBalance += totalNet;
+
+    if (totalNet < 0) {
+      totalCashCalls += Math.abs(totalNet);
+    } else {
+      totalSurplusDistributions += totalNet;
+    }
+
+    if (cumulativeWithoutCash < -peakFundingRequired) {
+      peakFundingRequired = Math.abs(cumulativeWithoutCash);
+      peakFundingMonth = entry.label;
+    }
+
+    if (treasuryBalance < lowestTreasuryBalance) {
+      lowestTreasuryBalance = treasuryBalance;
+      lowestBalanceMonth = entry.label;
+    }
+
+    return {
+      monthKey,
+      label: entry.label,
+      byProject: entry.byProject,
+      totalNet,
+      cumulativeWithoutCash,
+      treasuryBalance,
+      isCashCall: totalNet < -EPSILON,
+      isShortfall: treasuryBalance < -EPSILON,
+    };
+  });
+
+  return {
+    initialCash,
+    peakFundingRequired,
+    peakFundingMonth,
+    lowestTreasuryBalance,
+    lowestBalanceMonth,
+    maxCashShortfall: lowestTreasuryBalance < 0 ? Math.abs(lowestTreasuryBalance) : 0,
+    totalCashCalls,
+    totalSurplusDistributions,
+    endingTreasuryBalance: treasuryBalance,
+    months,
+  };
 }

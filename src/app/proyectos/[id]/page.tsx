@@ -39,7 +39,9 @@ import { FinanceTerm } from "@/components/FinanceTerm";
 import { ProjectCharts } from "@/components/ProjectCharts";
 import { ExecutionTable } from "@/components/ExecutionTable";
 import { ScenarioAnalysisPanel } from "@/components/ScenarioAnalysisPanel";
+import { MonteCarloPanel } from "@/components/MonteCarloPanel";
 import { ProductMixEditor } from "@/components/ProductMixEditor";
+import { CapTablePanel } from "@/components/CapTablePanel";
 import { DebtAmortizationPanel } from "@/components/DebtAmortizationPanel";
 
 type ProjectDetailTab = "execution" | "scenarios" | "structure";
@@ -872,19 +874,19 @@ function ProjectDetailContent() {
             },
             {
               id: "scenarios",
-              label: "Escenarios y Sensibilidad",
+              label: "Escenarios y Monte Carlo",
               icon: TrendingUp,
             },
             {
               id: "structure",
               label:
                 hasProductMixSupport && hasDebt
-                  ? "Mix de Productos y Deuda"
+                  ? "Socios, Mix y Deuda"
                   : hasProductMixSupport
-                    ? "Mix de Productos"
+                    ? "Socios y Mix de Productos"
                     : hasDebt
-                      ? "Amortización de Deuda"
-                      : "Estructura (Mix / Deuda)",
+                      ? "Socios y Deuda"
+                      : "Socios (Cap Table) y Deuda",
               icon: Layers,
             },
           ] as const
@@ -941,18 +943,39 @@ function ProjectDetailContent() {
         </div>
       )}
 
-      {/* Tab 2: Scenarios & 5x5 Sensitivity Matrix */}
+      {/* Tab 2: Scenarios, 5x5 Sensitivity Matrix & Monte Carlo */}
       {activeTab === "scenarios" && (
-        <ScenarioAnalysisPanel
-          project={project}
-          displayCurrency={activeCurrency}
-          exchangeRates={exchangeRates}
-        />
+        <div className="space-y-6">
+          <ScenarioAnalysisPanel
+            project={project}
+            displayCurrency={activeCurrency}
+            exchangeRates={exchangeRates}
+          />
+
+          <MonteCarloPanel
+            project={project}
+            displayCurrency={activeCurrency}
+            exchangeRates={exchangeRates}
+          />
+        </div>
       )}
 
-      {/* Tab 3: Structure (Product Mix + French Debt Amortization) */}
+      {/* Tab 3: Structure (Cap Table Waterfall + Product Mix + French Debt Amortization) */}
       {activeTab === "structure" && (
         <div className="space-y-6">
+          <CapTablePanel
+            project={project}
+            evaluation={evaluation}
+            displayCurrency={activeCurrency}
+            exchangeRates={exchangeRates}
+            onChangeCapTable={(nextCapTable) =>
+              updateProject(project.id, (p) => ({
+                ...p,
+                capTable: nextCapTable,
+              }))
+            }
+          />
+
           {hasProductMixSupport && (
             <ProductMixEditor
               items={activeProductMix}

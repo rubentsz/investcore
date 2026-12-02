@@ -15,6 +15,7 @@ import {
   PanelLeftOpen,
   PlusSquare,
   RotateCcw,
+  Wallet,
   X,
 } from "lucide-react";
 import type { CurrencyCode, DisplayCurrencyMode } from "@/types/investcore";
@@ -40,6 +41,12 @@ const NAV_ITEMS: NavItem[] = [
     label: "Nuevo Proyecto",
     icon: PlusSquare,
     match: (p) => p.startsWith("/nuevo-proyecto"),
+  },
+  {
+    href: "/tesoreria",
+    label: "Tesorería / Cash Calls",
+    icon: Wallet,
+    match: (p) => p.startsWith("/tesoreria"),
   },
   {
     href: "/comparador",

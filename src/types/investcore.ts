@@ -63,10 +63,106 @@ export interface InvestmentProject {
   fixedMonthlyCosts?: number; // Gastos fijos mensuales (for Break-even)
   variableMarginRatio?: number; // Margen de contribución 0..1 (for Break-even)
   productMix?: ProductMixItem[]; // Operating business product mix
+  capTable?: CapTableConfig; // Partner ownership & distribution waterfall
   templateParams: Record<string, number | string>;
   periods: CashflowPeriod[];
   createdAt: string;
   updatedAt: string;
+}
+
+export type PartnerRole = "LP" | "GP";
+
+export type DistributionMode = "pro_rata" | "waterfall";
+
+export interface PartnerShare {
+  id: string;
+  name: string;
+  role: PartnerRole;
+  capitalSharePercent: number;
+}
+
+export interface CapTableConfig {
+  mode: DistributionMode;
+  preferredReturnAnnual: number; // Annual preferred hurdle % (e.g. 8)
+  gpPromotePercent: number; // GP carry / promote % on excess profit (e.g. 20)
+  partners: PartnerShare[];
+}
+
+export interface PartnerEvaluation {
+  partnerId: string;
+  name: string;
+  role: PartnerRole;
+  capitalSharePercent: number;
+  capitalContributed: number;
+  totalDistributed: number;
+  netProfit: number;
+  moic: number | null; // Multiple on Invested Capital (Distributed / Contributed)
+  irrAnnual: number | null;
+  profitSharePercent: number;
+}
+
+export interface CapTableEvaluation {
+  mode: DistributionMode;
+  totalCapitalSharePercent: number;
+  isValidSum: boolean;
+  totalContributed: number;
+  totalDistributed: number;
+  totalNetProfit: number;
+  partners: PartnerEvaluation[];
+}
+
+export interface MonteCarloConfig {
+  iterations: number; // e.g. 1000
+  inflowVolatilityPct: number; // e.g. 15 (±15% 1-sigma)
+  outflowVolatilityPct: number; // e.g. 10 (±10% 1-sigma)
+  maxDelayMonths: number; // 0..6 months probabilistic shift on open inflows
+  seed?: number;
+}
+
+export interface MonteCarloHistogramBin {
+  binStart: number;
+  binEnd: number;
+  midpoint: number;
+  count: number;
+  isPositive: boolean;
+}
+
+export interface MonteCarloResult {
+  iterations: number;
+  probPositiveNPV: number; // 0..100
+  probBeatsWacc: number; // 0..100
+  meanNPV: number;
+  npvP10: number;
+  npvP50: number;
+  npvP90: number;
+  irrP10: number | null;
+  irrP50: number | null;
+  irrP90: number | null;
+  histogram: MonteCarloHistogramBin[];
+}
+
+export interface TreasuryMonthRow {
+  monthKey: string; // YYYY-MM
+  label: string; // e.g. "Ene 2026"
+  byProject: Record<string, number>;
+  totalNet: number;
+  cumulativeWithoutCash: number;
+  treasuryBalance: number;
+  isCashCall: boolean;
+  isShortfall: boolean;
+}
+
+export interface TreasurySummary {
+  initialCash: number;
+  peakFundingRequired: number; // Positive magnitude of worst negative cumulative cashflow
+  peakFundingMonth: string | null;
+  lowestTreasuryBalance: number;
+  lowestBalanceMonth: string | null;
+  maxCashShortfall: number; // Positive magnitude if treasuryBalance ever drops < 0
+  totalCashCalls: number; // Sum of negative monthly portfolio flows
+  totalSurplusDistributions: number; // Sum of positive monthly portfolio flows
+  endingTreasuryBalance: number;
+  months: TreasuryMonthRow[];
 }
 
 export type ExchangeRates = Record<CurrencyCode, number>; // Units per 1 USD

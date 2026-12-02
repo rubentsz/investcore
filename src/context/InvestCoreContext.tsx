@@ -155,6 +155,12 @@ export function InvestCoreProvider({
         productMix: source.productMix
           ? source.productMix.map((item) => ({ ...item }))
           : undefined,
+        capTable: source.capTable
+          ? {
+              ...source.capTable,
+              partners: source.capTable.partners.map((pt) => ({ ...pt })),
+            }
+          : undefined,
         periods: source.periods.map((period) => ({
           ...period,
           id: `${newId}-m${period.periodIndex}`,

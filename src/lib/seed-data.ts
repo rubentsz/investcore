@@ -106,6 +106,31 @@ export function buildSeedProjects(): InvestmentProject[] {
       notes: ov.notes,
     };
   });
+  asuncionDev.capTable = {
+    mode: "waterfall",
+    preferredReturnAnnual: 8.0,
+    gpPromotePercent: 20,
+    partners: [
+      {
+        id: "partner-gp-dev",
+        name: "Desarrolladora Yvyra (Operador)",
+        role: "GP",
+        capitalSharePercent: 30,
+      },
+      {
+        id: "partner-lp-anchor",
+        name: "Inversor Ancla",
+        role: "LP",
+        capitalSharePercent: 45,
+      },
+      {
+        id: "partner-lp-fund",
+        name: "Fondo Privado Asunción",
+        role: "LP",
+        capitalSharePercent: 25,
+      },
+    ],
+  };
   asuncionDev.createdAt = "2026-01-05T12:00:00.000Z";
   asuncionDev.updatedAt = "2026-07-04T15:30:00.000Z";
 
