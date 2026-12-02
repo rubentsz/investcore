@@ -85,9 +85,24 @@ export default function NewProjectPage() {
 
   const countryCfg = COUNTRIES[country];
 
+  const buildSyncedDefaults = (
+    nextType: ProjectTemplateType,
+    nextCurrency: CurrencyCode,
+    nextInflation: number
+  ): AnyTemplateParams => {
+    const defaults = getDefaultTemplateParams(nextType, nextCurrency);
+    if (nextType === "financial_investment") {
+      return {
+        ...(defaults as FinancialInvestmentParams),
+        expectedInflationPercent: nextInflation,
+      };
+    }
+    return defaults;
+  };
+
   const handleTemplateSelect = (nextType: ProjectTemplateType) => {
     setTemplateType(nextType);
-    setParams(getDefaultTemplateParams(nextType, currency));
+    setParams(buildSyncedDefaults(nextType, currency, inflationRateAnnual));
     setName(getDefaultName(nextType));
   };
 
@@ -97,12 +112,20 @@ export default function NewProjectPage() {
     setCurrency(cfg.defaultCurrency);
     setDiscountRateAnnual(cfg.defaultDiscountRate);
     setInflationRateAnnual(cfg.defaultInflationRate);
-    setParams(getDefaultTemplateParams(templateType, cfg.defaultCurrency));
+    setParams(
+      buildSyncedDefaults(
+        templateType,
+        cfg.defaultCurrency,
+        cfg.defaultInflationRate
+      )
+    );
   };
 
   const handleCurrencyChange = (nextCurrency: CurrencyCode) => {
     setCurrency(nextCurrency);
-    setParams(getDefaultTemplateParams(templateType, nextCurrency));
+    setParams(
+      buildSyncedDefaults(templateType, nextCurrency, inflationRateAnnual)
+    );
   };
 
   const updateParam = (key: string, value: number | string) => {
