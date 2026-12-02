@@ -122,6 +122,8 @@ function InlineMoneyCell({
         onBlur={commit}
         onKeyDown={(e) => {
           if (e.key === "Enter") {
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+            e.preventDefault();
             commit();
           } else if (e.key === "Escape") {
             setEditing(false);
@@ -281,7 +283,12 @@ export function ExecutionTable({
       </div>
 
       {/* Table */}
-      <div className="overflow-x-auto">
+      <div
+        tabIndex={0}
+        role="region"
+        aria-label="Tabla maestra de ejecución período a período"
+        className="investcore-scroll overflow-x-auto focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]/30"
+      >
         <table className="w-full border-collapse text-left text-xs">
           <thead>
             <tr className="border-b border-[#E5E7EB] bg-[#FAFAFA] text-[11px] font-medium uppercase tracking-wider text-zinc-500">

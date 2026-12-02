@@ -435,7 +435,12 @@ export default function TreasuryPage() {
           </h2>
         </div>
 
-        <div className="max-h-[440px] overflow-auto">
+        <div
+          tabIndex={0}
+          role="region"
+          aria-label="Calendario mensual de tesorería por proyecto"
+          className="investcore-scroll max-h-[440px] overflow-auto focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]/30"
+        >
           <table className="w-full border-collapse text-left text-xs">
             <thead className="sticky top-0 z-10 bg-[#FAFAFA] border-b border-[#E5E7EB] text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
               <tr>

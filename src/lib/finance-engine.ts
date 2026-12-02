@@ -491,7 +491,7 @@ export function calculateDebtAmortization(
  * with optional loss-carryforward income tax simulation.
  */
 export function evaluateProject(project: InvestmentProject): ProjectEvaluation {
-  const sortedPeriods = [...project.periods].sort(
+  const sortedPeriods = project.periods.toSorted(
     (a, b) => a.periodIndex - b.periodIndex
   );
 
@@ -891,7 +891,7 @@ function buildStressedSeries(
   inflowDeltaPct: number,
   outflowDeltaPct: number
 ): number[] {
-  const sorted = [...project.periods].sort(
+  const sorted = project.periods.toSorted(
     (a, b) => a.periodIndex - b.periodIndex
   );
   const inMult = 1 + inflowDeltaPct / 100;
@@ -1050,7 +1050,7 @@ export function runMonteCarloSimulation(
   const maxDelay = Math.max(0, Math.min(6, Math.round(config.maxDelayMonths)));
   const rng = createSeededRng(config.seed ?? 20260701);
 
-  const sorted = [...project.periods].sort(
+  const sorted = project.periods.toSorted(
     (a, b) => a.periodIndex - b.periodIndex
   );
   const rMonthly = annualPercentToMonthlyRate(project.discountRateAnnual);

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   AlertCircle,
@@ -121,6 +121,14 @@ export default function NewProjectPage() {
     getDefaultTemplateParams("real_estate_dev", "PYG")
   );
   const [formError, setFormError] = useState<string | null>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
+
+  const reportFormError = (message: string) => {
+    setFormError(message);
+    requestAnimationFrame(() => {
+      errorRef.current?.focus();
+    });
+  };
 
   const countryCfg = COUNTRIES[country];
 
@@ -224,12 +232,12 @@ export default function NewProjectPage() {
     setFormError(null);
 
     if (!name.trim()) {
-      setFormError("Ingresa un nombre para el proyecto antes de continuar.");
+      reportFormError("Ingresa un nombre para el proyecto antes de continuar.");
       return;
     }
 
     if (!startDate || !/^\d{4}-\d{2}$/.test(startDate)) {
-      setFormError("Selecciona un mes de inicio válido (Año-Mes).");
+      reportFormError("Selecciona un mes de inicio válido (Año-Mes).");
       return;
     }
 
@@ -238,23 +246,23 @@ export default function NewProjectPage() {
     if (templateType === "real_estate_dev") {
       const p = params as RealEstateDevParams;
       if (p.sellableAreaM2 <= 0) {
-        setFormError("La superficie vendible (m²) debe ser mayor a 0.");
+        reportFormError("La superficie vendible (m²) debe ser mayor a 0.");
         return;
       }
       if (p.durationMonths < 3) {
-        setFormError("La duración de obra debe ser de al menos 3 meses.");
+        reportFormError("La duración de obra debe ser de al menos 3 meses.");
         return;
       }
     } else if (templateType === "rental_property") {
       const p = params as RentalPropertyParams;
       if (p.horizonMonths < 3) {
-        setFormError("El horizonte de evaluación debe ser de al menos 3 meses.");
+        reportFormError("El horizonte de evaluación debe ser de al menos 3 meses.");
         return;
       }
     } else if (templateType === "operating_business") {
       const p = params as OperatingBusinessParams;
       if (p.horizonMonths < 3) {
-        setFormError("El horizonte de evaluación debe ser de al menos 3 meses.");
+        reportFormError("El horizonte de evaluación debe ser de al menos 3 meses.");
         return;
       }
       // Smart non-blocking normalization of Product Mix to 100%
@@ -268,11 +276,11 @@ export default function NewProjectPage() {
     } else if (templateType === "financial_investment") {
       const p = params as FinancialInvestmentParams;
       if (p.horizonMonths < 3) {
-        setFormError("El plazo de inversión debe ser de al menos 3 meses.");
+        reportFormError("El plazo de inversión debe ser de al menos 3 meses.");
         return;
       }
       if (p.initialCapital <= 0 && p.monthlyContribution <= 0) {
-        setFormError(
+        reportFormError(
           "Ingresa un capital inicial o un aporte mensual mayor a 0."
         );
         return;
@@ -393,7 +401,13 @@ export default function NewProjectPage() {
         {/* Left Form Column */}
         <div className="space-y-6 lg:col-span-7">
           {formError && (
-            <div className="flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50/60 px-4 py-3 text-xs text-[#EF4444]">
+            <div
+              ref={errorRef}
+              tabIndex={-1}
+              role="alert"
+              aria-live="polite"
+              className="flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50/60 px-4 py-3 text-xs text-[#EF4444] focus:outline-none focus:ring-2 focus:ring-red-300"
+            >
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
               <span className="font-medium">{formError}</span>
             </div>

@@ -9,6 +9,9 @@
   --accent-primary: #2563eb;
   --semantic-positive: #10b981;
   --semantic-negative: #ef4444;
+  --scrollbar-thumb: #94a3b8;
+  --scrollbar-thumb-hover: #64748b;
+  --scrollbar-track: transparent;
 }
 
 @theme inline {
@@ -27,6 +30,17 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+/* Balanced headings & orphan-free body copy */
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+
+p {
+  text-wrap: pretty;
+}
+
 /* Mandatory tabular numeric alignment for financial data */
 .tabular-nums,
 .num {
@@ -34,23 +48,36 @@ body {
   font-feature-settings: "tnum" 1;
 }
 
-/* Crisp custom scrollbars for master tables */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+/* Standard scrollbars with WCAG >= 3:1 contrast & progressive WebKit fallback */
+html,
+.investcore-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
 
-::-webkit-scrollbar-track {
-  background: transparent;
-}
+@supports not (scrollbar-color: auto) {
+  html,
+  .investcore-scroll {
+    scrollbar-width: auto;
+  }
 
-::-webkit-scrollbar-thumb {
-  background: #d4d4d8;
-  border-radius: 9999px;
-}
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
 
-::-webkit-scrollbar-thumb:hover {
-  background: #a1a1aa;
+  ::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 9999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--scrollbar-thumb-hover);
+  }
 }
 
 /* Clean executive PDF print stylesheet */
