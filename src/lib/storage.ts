@@ -26,11 +26,15 @@ interface DbProjectRow {
   inflation_rate_annual: number | null;
   tax_rate_reference: number;
   vat_rate_reference: number;
+  apply_income_tax?: boolean | null;
   equity_invested: number | null;
   property_value: number | null;
   debt_amount: number | null;
+  loan_rate_annual?: number | null;
+  loan_term_months?: number | null;
   fixed_monthly_costs: number | null;
   variable_margin_ratio: number | null;
+  product_mix?: InvestmentProject["productMix"] | null;
   template_params: Record<string, number | string> | null;
   created_at: string;
   updated_at: string;
@@ -67,11 +71,20 @@ function mapDbToProject(row: DbProjectRow): InvestmentProject {
         : undefined,
     taxRateReference: Number(row.tax_rate_reference),
     vatRateReference: Number(row.vat_rate_reference),
+    applyIncomeTax: Boolean(row.apply_income_tax),
     equityInvested:
       row.equity_invested !== null ? Number(row.equity_invested) : undefined,
     propertyValue:
       row.property_value !== null ? Number(row.property_value) : undefined,
     debtAmount: row.debt_amount !== null ? Number(row.debt_amount) : undefined,
+    loanRateAnnual:
+      row.loan_rate_annual !== null && row.loan_rate_annual !== undefined
+        ? Number(row.loan_rate_annual)
+        : undefined,
+    loanTermMonths:
+      row.loan_term_months !== null && row.loan_term_months !== undefined
+        ? Number(row.loan_term_months)
+        : undefined,
     fixedMonthlyCosts:
       row.fixed_monthly_costs !== null
         ? Number(row.fixed_monthly_costs)
@@ -80,6 +93,7 @@ function mapDbToProject(row: DbProjectRow): InvestmentProject {
       row.variable_margin_ratio !== null
         ? Number(row.variable_margin_ratio)
         : undefined,
+    productMix: row.product_mix ?? undefined,
     templateParams: row.template_params ?? {},
     periods: (row.cashflow_periods ?? [])
       .map((p) => ({
@@ -176,11 +190,15 @@ export async function persistProjectUpsert(
       inflation_rate_annual: project.inflationRateAnnual ?? null,
       tax_rate_reference: project.taxRateReference,
       vat_rate_reference: project.vatRateReference,
+      apply_income_tax: Boolean(project.applyIncomeTax),
       equity_invested: project.equityInvested ?? null,
       property_value: project.propertyValue ?? null,
       debt_amount: project.debtAmount ?? null,
+      loan_rate_annual: project.loanRateAnnual ?? null,
+      loan_term_months: project.loanTermMonths ?? null,
       fixed_monthly_costs: project.fixedMonthlyCosts ?? null,
       variable_margin_ratio: project.variableMarginRatio ?? null,
+      product_mix: project.productMix ?? null,
       template_params: project.templateParams,
       updated_at: project.updatedAt,
     });

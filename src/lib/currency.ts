@@ -3,6 +3,7 @@ import type {
   CurrencyCode,
   DisplayCurrencyMode,
   ExchangeRates,
+  ProjectTemplateType,
 } from "@/types/investcore";
 
 export interface CountryConfig {
@@ -140,6 +141,45 @@ export const COUNTRIES: Record<CountryCode, CountryConfig> = {
     defaultInflationRate: 25,
   },
 };
+
+export function getRecommendedDiscountRate(
+  country: CountryCode,
+  templateType: ProjectTemplateType
+): number {
+  const matrix: Record<CountryCode, Record<ProjectTemplateType, number>> = {
+    PY: {
+      real_estate_dev: 14.0,
+      rental_property: 7.5,
+      operating_business: 15.0,
+      financial_investment: 8.5,
+    },
+    US: {
+      real_estate_dev: 11.0,
+      rental_property: 7.0,
+      operating_business: 12.0,
+      financial_investment: 6.0,
+    },
+    ES: {
+      real_estate_dev: 10.0,
+      rental_property: 6.5,
+      operating_business: 11.5,
+      financial_investment: 5.5,
+    },
+    BR: {
+      real_estate_dev: 15.0,
+      rental_property: 8.5,
+      operating_business: 16.0,
+      financial_investment: 9.5,
+    },
+    AR: {
+      real_estate_dev: 14.0,
+      rental_property: 7.5,
+      operating_business: 15.0,
+      financial_investment: 7.0,
+    },
+  };
+  return matrix[country][templateType];
+}
 
 export function resolveDisplayCurrency(
   projectCurrency: CurrencyCode,

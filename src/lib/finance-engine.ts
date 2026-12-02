@@ -1,13 +1,19 @@
 import type {
+  DebtAmortizationRow,
+  DebtAmortizationSummary,
   InvestmentProject,
   PeriodEvaluation,
+  ProductMixItem,
+  ProductMixSummary,
   ProjectEvaluation,
+  ScenarioEvaluation,
+  SensitivityCell,
 } from "@/types/investcore";
 
 /**
  * Pure, deterministic quantitative finance engine for InvestCore.
- * All financial metrics across dashboards, charts, tables, and comparators
- * MUST originate from these pure functions.
+ * All financial metrics across dashboards, charts, tables, scenarios,
+ * debt schedules, and comparators MUST originate from these pure functions.
  */
 
 const EPSILON = 1e-9;
@@ -34,6 +40,93 @@ export function monthlyToAnnualRate(monthlyRate: number): number {
 }
 
 /**
+ * Computes weighted product mix summary (margin %, variable cost %, 100% validation).
+ */
+export function calculateProductMixSummary(
+  items: readonly ProductMixItem[]
+): ProductMixSummary {
+  if (items.length === 0) {
+    return {
+      totalSharePercent: 0,
+      isValidSum: false,
+      weightedGrossMarginPercent: 50,
+      weightedVariableCostPercent: 50,
+      weightedMarginRatio: 0.5,
+    };
+  }
+
+  const totalSharePercent = items.reduce(
+    (sum, item) =>
+      sum + (Number.isFinite(item.salesSharePercent) ? Math.max(0, item.salesSharePercent) : 0),
+    0
+  );
+
+  const isValidSum = Math.abs(totalSharePercent - 100) < 0.05;
+
+  let weightedGrossMarginPercent = 0;
+  if (totalSharePercent > EPSILON) {
+    for (const item of items) {
+      const share = Number.isFinite(item.salesSharePercent)
+        ? Math.max(0, item.salesSharePercent)
+        : 0;
+      const margin = Number.isFinite(item.grossMarginPercent)
+        ? Math.min(99, Math.max(0, item.grossMarginPercent))
+        : 0;
+      weightedGrossMarginPercent += (share / totalSharePercent) * margin;
+    }
+  }
+
+  const weightedVariableCostPercent = Math.max(
+    0,
+    100 - weightedGrossMarginPercent
+  );
+  const weightedMarginRatio = Math.max(0.01, weightedGrossMarginPercent / 100);
+
+  return {
+    totalSharePercent: Math.round(totalSharePercent * 100) / 100,
+    isValidSum,
+    weightedGrossMarginPercent:
+      Math.round(weightedGrossMarginPercent * 100) / 100,
+    weightedVariableCostPercent:
+      Math.round(weightedVariableCostPercent * 100) / 100,
+    weightedMarginRatio,
+  };
+}
+
+/**
+ * Applies income tax with cumulative loss carryforward:
+ * Losses from initial CAPEX or early operating deficits offset subsequent gains
+ * before corporate/income tax is levied on net positive cumulative earnings.
+ */
+export function applyLossCarryforwardTax(
+  netFlows: readonly number[],
+  taxRatePercent: number
+): { afterTaxFlows: number[]; periodTaxes: number[]; totalTax: number } {
+  const rate = Math.max(0, Math.min(100, taxRatePercent)) / 100;
+  const afterTaxFlows: number[] = [];
+  const periodTaxes: number[] = [];
+  let cumulativeTaxBase = 0;
+  let totalTax = 0;
+
+  for (const cf of netFlows) {
+    const prevBase = cumulativeTaxBase;
+    cumulativeTaxBase += cf;
+
+    let tax = 0;
+    if (rate > EPSILON && cf > EPSILON && cumulativeTaxBase > EPSILON) {
+      const taxableIncrement = prevBase < 0 ? cumulativeTaxBase : cf;
+      tax = taxableIncrement * rate;
+    }
+
+    periodTaxes.push(tax);
+    afterTaxFlows.push(cf - tax);
+    totalTax += tax;
+  }
+
+  return { afterTaxFlows, periodTaxes, totalTax };
+}
+
+/**
  * Computes Net Present Value (VAN / NPV) for a periodic cashflow stream CF[0..N]
  * at a given periodic discount rate (decimal).
  */
@@ -56,10 +149,6 @@ export function calculateNPV(
   return npv;
 }
 
-/**
- * Derivative of NPV with respect to the periodic rate r:
- * d(NPV)/dr = sum_{t=1..N} [ -t * CF_t / (1 + r)^(t + 1) ]
- */
 function calculateNPVDerivative(
   cashflows: readonly number[],
   rate: number
@@ -71,10 +160,6 @@ function calculateNPVDerivative(
   return derivative;
 }
 
-/**
- * Verifies whether a cashflow stream has at least one sign change
- * (required for an internal rate of return to exist).
- */
 function hasSignChange(cashflows: readonly number[]): boolean {
   let hasPositive = false;
   let hasNegative = false;
@@ -89,17 +174,14 @@ function hasSignChange(cashflows: readonly number[]): boolean {
 /**
  * Computes periodic Internal Rate of Return (TIR / IRR) using:
  * 1. Newton-Raphson with multiple deterministic initial guesses.
- * 2. Automatic Bisection fallback scanning bracketed intervals in [-0.95, 5.0]
+ * 2. Automatic Bisection fallback scanning bracketed intervals in [-0.90, 5.0]
  *    to guarantee convergence even on non-conventional cashflows.
- *
- * Returns the periodic decimal rate, or null if no real economic root exists.
  */
 export function calculateIRR(cashflows: readonly number[]): number | null {
   if (cashflows.length < 2 || !hasSignChange(cashflows)) {
     return null;
   }
 
-  // Scale cashflows by max absolute value for numerical stability (e.g. PYG billions)
   let maxAbs = 0;
   for (const cf of cashflows) {
     const abs = Math.abs(cf);
@@ -108,7 +190,6 @@ export function calculateIRR(cashflows: readonly number[]): number | null {
   if (maxAbs < EPSILON) return null;
   const scaled = cashflows.map((cf) => cf / maxAbs);
 
-  // Stage 1: Newton-Raphson across curated initial seeds
   const seeds = [0.01, 0.02, 0.05, 0.005, 0.1, -0.02, 0.25, -0.1];
   for (const seed of seeds) {
     let rate = seed;
@@ -136,7 +217,6 @@ export function calculateIRR(cashflows: readonly number[]): number | null {
     }
   }
 
-  // Stage 2: Deterministic Bisection fallback across progressive grid intervals
   const grid: number[] = [];
   for (let r = -0.9; r <= 0.5; r += 0.02) {
     grid.push(Math.round(r * 1000) / 1000);
@@ -145,7 +225,6 @@ export function calculateIRR(cashflows: readonly number[]): number | null {
     grid.push(Math.round(r * 1000) / 1000);
   }
 
-  // Prioritize economically meaningful brackets closest to 0%–20% monthly
   const brackets: Array<[number, number]> = [];
   for (let i = 0; i < grid.length - 1; i++) {
     const a = grid[i];
@@ -162,7 +241,6 @@ export function calculateIRR(cashflows: readonly number[]): number | null {
     return null;
   }
 
-  // Pick bracket closest to realistic positive periodic return (0.01)
   brackets.sort(
     (left, right) =>
       Math.abs((left[0] + left[1]) / 2 - 0.01) -
@@ -191,7 +269,6 @@ export function calculateIRR(cashflows: readonly number[]): number | null {
 
 /**
  * Simple Payback Period in periods (months) with exact linear interpolation.
- * Returns null if cumulative cashflow never recovers the initial negative balance.
  */
 export function calculateSimplePayback(
   cashflows: readonly number[]
@@ -220,7 +297,6 @@ export function calculateSimplePayback(
     }
   }
 
-  // Edge case: project starts non-negative and stays positive
   if (!wentNegative && cumulative > EPSILON) {
     return 0;
   }
@@ -229,8 +305,7 @@ export function calculateSimplePayback(
 }
 
 /**
- * Discounted Payback Period in periods (months) with exact linear interpolation,
- * discounting each cashflow at the periodic discount rate.
+ * Discounted Payback Period in periods (months) with exact linear interpolation.
  */
 export function calculateDiscountedPayback(
   cashflows: readonly number[],
@@ -246,7 +321,6 @@ export function calculateDiscountedPayback(
 
 /**
  * Total ROI = Net Profit / Capital Invested.
- * Capital Invested is defined as total negative net cashflows (or explicit capital base if supplied).
  */
 export function calculateTotalROI(
   cashflows: readonly number[],
@@ -267,8 +341,7 @@ export function calculateTotalROI(
 }
 
 /**
- * Annualized ROI from total ROI and number of operating months:
- * (1 + ROI_total)^(12 / months) - 1
+ * Annualized ROI from total ROI and number of operating months.
  */
 export function calculateAnnualizedROI(
   totalROI: number | null,
@@ -279,9 +352,6 @@ export function calculateAnnualizedROI(
   return Math.pow(1 + totalROI, 12 / months) - 1;
 }
 
-/**
- * Net Operating Income (Annual): Effective Gross Rental Income - Annual Operating Expenses (OPEX)
- */
 export function calculateNOI(
   annualGrossIncome: number,
   vacancyRatePercent: number,
@@ -291,9 +361,6 @@ export function calculateNOI(
   return effectiveGross - annualOpex;
 }
 
-/**
- * Cap Rate = Annual NOI / Total Investment Property Value
- */
 export function calculateCapRate(
   noiAnnual: number,
   totalPropertyValue: number
@@ -302,9 +369,6 @@ export function calculateCapRate(
   return noiAnnual / totalPropertyValue;
 }
 
-/**
- * Cash-on-Cash Return = Annual Pre-Tax Cash Flow / Total Equity Invested
- */
 export function calculateCashOnCash(
   annualPreTaxCashflow: number,
   equityInvested: number
@@ -313,9 +377,6 @@ export function calculateCashOnCash(
   return annualPreTaxCashflow / equityInvested;
 }
 
-/**
- * Loan-to-Value (LTV) = Debt / Property Value
- */
 export function calculateLTV(
   debtAmount: number,
   propertyValue: number
@@ -324,9 +385,6 @@ export function calculateLTV(
   return debtAmount / propertyValue;
 }
 
-/**
- * Monthly Break-Even Revenue = Fixed Monthly Costs / Contribution Margin Ratio
- */
 export function calculateBreakEvenRevenue(
   fixedMonthlyCosts: number,
   contributionMarginRatio: number
@@ -335,9 +393,6 @@ export function calculateBreakEvenRevenue(
   return fixedMonthlyCosts / contributionMarginRatio;
 }
 
-/**
- * Fisher Equation: Real Annual Return = (1 + r_nominal) / (1 + inflation) - 1
- */
 export function calculateRealAnnualReturn(
   nominalAnnualDecimal: number,
   inflationAnnualPercent: number
@@ -348,9 +403,81 @@ export function calculateRealAnnualReturn(
 }
 
 /**
+ * French Amortization Schedule (Sistema Francés: cuota constante).
+ * Computes exact monthly payment, interest, principal repayment, and closing balance.
+ */
+export function calculateDebtAmortization(
+  principalAmount: number,
+  annualRatePercent: number,
+  termMonths: number,
+  horizonMonths?: number
+): DebtAmortizationSummary | null {
+  if (principalAmount <= EPSILON || termMonths <= 0) return null;
+
+  const n = Math.max(1, Math.round(termMonths));
+  const monthlyRate = Math.max(0, annualRatePercent) / 100 / 12;
+
+  const monthlyPayment =
+    monthlyRate > EPSILON
+      ? (principalAmount * (monthlyRate * Math.pow(1 + monthlyRate, n))) /
+        (Math.pow(1 + monthlyRate, n) - 1)
+      : principalAmount / n;
+
+  const rows: DebtAmortizationRow[] = [];
+  let balance = principalAmount;
+  let totalInterest = 0;
+  let totalPayments = 0;
+
+  for (let m = 1; m <= n; m++) {
+    const openingBalance = balance;
+    const interest = openingBalance * monthlyRate;
+    let principal = monthlyPayment - interest;
+    let payment = monthlyPayment;
+
+    if (m === n || principal >= openingBalance) {
+      principal = openingBalance;
+      payment = principal + interest;
+      balance = 0;
+    } else {
+      balance = Math.max(0, openingBalance - principal);
+    }
+
+    totalInterest += interest;
+    totalPayments += payment;
+
+    rows.push({
+      month: m,
+      openingBalance,
+      payment,
+      interest,
+      principal,
+      closingBalance: balance,
+    });
+  }
+
+  const checkMonth = horizonMonths
+    ? Math.min(n, Math.max(1, Math.round(horizonMonths)))
+    : n;
+  const remainingBalanceAtHorizon =
+    checkMonth >= n ? 0 : (rows[checkMonth - 1]?.closingBalance ?? 0);
+
+  return {
+    principalAmount,
+    annualRatePercent,
+    termMonths: n,
+    monthlyPayment,
+    totalPayments,
+    totalInterest,
+    remainingBalanceAtHorizon,
+    rows,
+  };
+}
+
+/**
  * Master Dynamic Evaluation Engine:
  * Evaluates a full project comparing Original Baseline vs. Live Dynamic Forecast
- * (combining closed/recorded actual periods + remaining planned periods).
+ * (combining closed/recorded actual periods + remaining planned periods),
+ * with optional loss-carryforward income tax simulation.
  */
 export function evaluateProject(project: InvestmentProject): ProjectEvaluation {
   const sortedPeriods = [...project.periods].sort(
@@ -361,28 +488,26 @@ export function evaluateProject(project: InvestmentProject): ProjectEvaluation {
     project.discountRateAnnual
   );
 
-  const baselineSeries: number[] = [];
-  const forecastSeries: number[] = [];
-  const evaluatedPeriods: PeriodEvaluation[] = [];
+  const isAfterTax = Boolean(project.applyIncomeTax);
+  const taxRate = isAfterTax ? project.taxRateReference : 0;
 
-  let plannedCumulative = 0;
-  let forecastCumulative = 0;
-  let actualCumulativeRunning = 0;
+  // First pass: extract raw pre-tax planned & effective forecast cashflows
+  const rawBaselineSeries: number[] = [];
+  const rawForecastSeries: number[] = [];
+  const periodMeta: Array<{
+    period: InvestmentProject["periods"][number];
+    plannedInflow: number;
+    plannedOutflow: number;
+    plannedNetPreTax: number;
+    isExecuted: boolean;
+    actualInflow: number | null;
+    actualOutflow: number | null;
+    actualNetPreTax: number | null;
+    effectiveInflow: number;
+    effectiveOutflow: number;
+    effectiveForecastNetPreTax: number;
+  }> = [];
 
-  let capexPlanned = 0;
-  let capexActual = 0;
-
-  let executedPeriodsCount = 0;
-  let closedPeriodsCount = 0;
-  let toDatePlannedNet = 0;
-  let toDateActualNet = 0;
-
-  let baselineTotalInflow = 0;
-  let baselineTotalOutflow = 0;
-  let forecastTotalInflow = 0;
-  let forecastTotalOutflow = 0;
-
-  // Determine the latest period index that has recorded actuals or is closed
   let lastExecutedIndex = -1;
   for (let i = 0; i < sortedPeriods.length; i++) {
     const p = sortedPeriods[i];
@@ -401,7 +526,7 @@ export function evaluateProject(project: InvestmentProject): ProjectEvaluation {
     const plannedOutflow = Number.isFinite(p.plannedOutflow)
       ? p.plannedOutflow
       : 0;
-    const plannedNet = plannedInflow - plannedOutflow;
+    const plannedNetPreTax = plannedInflow - plannedOutflow;
 
     const hasExplicitActuals =
       p.actualInflow !== null || p.actualOutflow !== null;
@@ -413,17 +538,72 @@ export function evaluateProject(project: InvestmentProject): ProjectEvaluation {
     const actualOutflow = isExecuted
       ? (p.actualOutflow ?? plannedOutflow)
       : null;
-    const actualNet =
+    const actualNetPreTax =
       actualInflow !== null && actualOutflow !== null
         ? actualInflow - actualOutflow
         : null;
 
-    const effectiveInflow = isExecuted ? (actualInflow ?? plannedInflow) : plannedInflow;
-    const effectiveOutflow = isExecuted ? (actualOutflow ?? plannedOutflow) : plannedOutflow;
-    const effectiveForecastNet = effectiveInflow - effectiveOutflow;
+    const effectiveInflow = isExecuted
+      ? (actualInflow ?? plannedInflow)
+      : plannedInflow;
+    const effectiveOutflow = isExecuted
+      ? (actualOutflow ?? plannedOutflow)
+      : plannedOutflow;
+    const effectiveForecastNetPreTax = effectiveInflow - effectiveOutflow;
 
-    baselineSeries.push(plannedNet);
-    forecastSeries.push(effectiveForecastNet);
+    rawBaselineSeries.push(plannedNetPreTax);
+    rawForecastSeries.push(effectiveForecastNetPreTax);
+
+    periodMeta.push({
+      period: p,
+      plannedInflow,
+      plannedOutflow,
+      plannedNetPreTax,
+      isExecuted,
+      actualInflow,
+      actualOutflow,
+      actualNetPreTax,
+      effectiveInflow,
+      effectiveOutflow,
+      effectiveForecastNetPreTax,
+    });
+  }
+
+  // Apply loss-carryforward tax if enabled
+  const baselineTaxRes = applyLossCarryforwardTax(rawBaselineSeries, taxRate);
+  const forecastTaxRes = applyLossCarryforwardTax(rawForecastSeries, taxRate);
+
+  const baselineSeries = isAfterTax
+    ? baselineTaxRes.afterTaxFlows
+    : rawBaselineSeries;
+  const forecastSeries = isAfterTax
+    ? forecastTaxRes.afterTaxFlows
+    : rawForecastSeries;
+
+  const evaluatedPeriods: PeriodEvaluation[] = [];
+  let plannedCumulative = 0;
+  let forecastCumulative = 0;
+  let actualCumulativeRunning = 0;
+
+  let capexPlanned = 0;
+  let capexActual = 0;
+  let executedPeriodsCount = 0;
+  let closedPeriodsCount = 0;
+  let toDatePlannedNet = 0;
+  let toDateActualNet = 0;
+
+  let baselineTotalInflow = 0;
+  let baselineTotalOutflow = 0;
+  let forecastTotalInflow = 0;
+  let forecastTotalOutflow = 0;
+
+  for (let i = 0; i < periodMeta.length; i++) {
+    const m = periodMeta[i];
+    const p = m.period;
+    const plannedNet = baselineSeries[i];
+    const effectiveForecastNet = forecastSeries[i];
+    const periodTax = isAfterTax ? forecastTaxRes.periodTaxes[i] : 0;
+    const actualNet = m.isExecuted ? effectiveForecastNet : null;
 
     plannedCumulative += plannedNet;
     forecastCumulative += effectiveForecastNet;
@@ -434,11 +614,10 @@ export function evaluateProject(project: InvestmentProject): ProjectEvaluation {
       actualCumulative = actualCumulativeRunning;
     }
 
-    // CAPEX tracking: period 0 always counts as CAPEX, plus any period flagged isCapex
     if (p.isCapex || p.periodIndex === 0) {
-      capexPlanned += plannedOutflow;
-      if (isExecuted) {
-        capexActual += actualOutflow ?? plannedOutflow;
+      capexPlanned += m.plannedOutflow;
+      if (m.isExecuted) {
+        capexActual += m.actualOutflow ?? m.plannedOutflow;
       }
     }
 
@@ -446,16 +625,17 @@ export function evaluateProject(project: InvestmentProject): ProjectEvaluation {
       closedPeriodsCount += 1;
     }
 
-    if (isExecuted && actualNet !== null) {
+    if (m.isExecuted && actualNet !== null) {
       executedPeriodsCount += 1;
       toDatePlannedNet += plannedNet;
       toDateActualNet += actualNet;
     }
 
-    baselineTotalInflow += plannedInflow;
-    baselineTotalOutflow += plannedOutflow;
-    forecastTotalInflow += effectiveInflow;
-    forecastTotalOutflow += effectiveOutflow;
+    baselineTotalInflow += m.plannedInflow;
+    baselineTotalOutflow +=
+      m.plannedOutflow + (isAfterTax ? baselineTaxRes.periodTaxes[i] : 0);
+    forecastTotalInflow += m.effectiveInflow;
+    forecastTotalOutflow += m.effectiveOutflow + periodTax;
 
     const varianceAmount = actualNet !== null ? actualNet - plannedNet : null;
     let variancePct: number | null = null;
@@ -476,14 +656,15 @@ export function evaluateProject(project: InvestmentProject): ProjectEvaluation {
       label: p.label,
       status: p.status,
       isCapex: p.isCapex || p.periodIndex === 0,
-      hasActuals: isExecuted,
-      plannedInflow,
-      plannedOutflow,
+      hasActuals: m.isExecuted,
+      plannedInflow: m.plannedInflow,
+      plannedOutflow: m.plannedOutflow,
       plannedNet,
-      actualInflow,
-      actualOutflow,
+      actualInflow: m.actualInflow,
+      actualOutflow: m.actualOutflow,
       actualNet,
       effectiveForecastNet,
+      estimatedTax: periodTax,
       plannedCumulative,
       actualCumulative,
       forecastCumulative,
@@ -493,7 +674,6 @@ export function evaluateProject(project: InvestmentProject): ProjectEvaluation {
     });
   }
 
-  // If no explicit CAPEX period existed (fallback), use sum of negative planned outflows
   if (capexPlanned <= EPSILON) {
     capexPlanned = sortedPeriods.reduce(
       (sum, p) => sum + Math.max(0, p.plannedOutflow - p.plannedInflow),
@@ -503,7 +683,6 @@ export function evaluateProject(project: InvestmentProject): ProjectEvaluation {
 
   const capexExecutionPct =
     capexPlanned > EPSILON ? (capexActual / capexPlanned) * 100 : 0;
-  // Positive capexVariance means under-budget (favorable); negative means overrun
   const capexVariance = capexPlanned - capexActual;
   const capexVariancePct =
     capexPlanned > EPSILON ? (capexVariance / capexPlanned) * 100 : 0;
@@ -564,16 +743,13 @@ export function evaluateProject(project: InvestmentProject): ProjectEvaluation {
   let breakEvenMonthlyRevenue: number | null = null;
 
   if (project.templateType === "rental_property") {
-    // Compute annualized NOI from live forecast operating periods (excluding month 0 & terminal sale if any)
     const operatingPeriods = evaluatedPeriods.filter((p) => p.periodIndex > 0);
-    // Use first 12 operating months (or average of operating months excluding exit balloon)
-    const sampleMonths = operatingPeriods.slice(
-      0,
-      Math.min(12, Math.max(1, operatingPeriods.length))
-    );
+    // Exclude terminal exit month if horizon > 12 when computing steady-state year-1 NOI
+    const sampleCount = Math.min(12, Math.max(1, operatingPeriods.length - (operatingPeriods.length > 12 ? 1 : 0)));
+    const sampleMonths = operatingPeriods.slice(0, sampleCount);
     if (sampleMonths.length > 0) {
       const avgMonthlyNet =
-        sampleMonths.reduce((s, p) => s + p.effectiveForecastNet, 0) /
+        sampleMonths.reduce((s, p) => s + p.effectiveForecastNet + p.estimatedTax, 0) /
         sampleMonths.length;
       const monthlyDebtService = Number(
         project.templateParams.monthlyDebtService ?? 0
@@ -607,19 +783,24 @@ export function evaluateProject(project: InvestmentProject): ProjectEvaluation {
     cashOnCash = calculateCashOnCash(annualizedNet, equityVal);
   }
 
+  // Derive live margin ratio from productMix if present
+  const effectiveMarginRatio =
+    project.productMix && project.productMix.length > 0
+      ? calculateProductMixSummary(project.productMix).weightedMarginRatio
+      : project.variableMarginRatio;
+
   if (
     project.fixedMonthlyCosts &&
     project.fixedMonthlyCosts > 0 &&
-    project.variableMarginRatio &&
-    project.variableMarginRatio > 0
+    effectiveMarginRatio &&
+    effectiveMarginRatio > 0
   ) {
     breakEvenMonthlyRevenue = calculateBreakEvenRevenue(
       project.fixedMonthlyCosts,
-      project.variableMarginRatio
+      effectiveMarginRatio
     );
   }
 
-  // Nominal vs Real annual return (especially for Financial Investment or when inflation is defined)
   const nominalAnnualReturn = forecastIRRAnnual ?? forecastAnnualizedROI;
   const realAnnualReturn =
     nominalAnnualReturn !== null &&
@@ -632,6 +813,10 @@ export function evaluateProject(project: InvestmentProject): ProjectEvaluation {
       : null;
 
   return {
+    isAfterTax,
+    baselineTotalTax: isAfterTax ? baselineTaxRes.totalTax : 0,
+    forecastTotalTax: isAfterTax ? forecastTaxRes.totalTax : 0,
+
     capexPlanned,
     capexActual,
     capexExecutionPct,
@@ -685,4 +870,123 @@ export function evaluateProject(project: InvestmentProject): ProjectEvaluation {
 
     periods: evaluatedPeriods,
   };
+}
+
+/**
+ * Helper to stress-test remaining open periods while keeping closed historical actuals locked.
+ */
+function buildStressedSeries(
+  project: InvestmentProject,
+  inflowDeltaPct: number,
+  outflowDeltaPct: number
+): number[] {
+  const sorted = [...project.periods].sort(
+    (a, b) => a.periodIndex - b.periodIndex
+  );
+  const inMult = 1 + inflowDeltaPct / 100;
+  const outMult = 1 + outflowDeltaPct / 100;
+
+  const raw = sorted.map((p) => {
+    const isClosed = p.status === "closed";
+    const hasActuals = p.actualInflow !== null || p.actualOutflow !== null;
+    if (isClosed) {
+      return (p.actualInflow ?? p.plannedInflow) - (p.actualOutflow ?? p.plannedOutflow);
+    }
+    const baseIn = hasActuals ? (p.actualInflow ?? p.plannedInflow) : p.plannedInflow;
+    const baseOut = hasActuals ? (p.actualOutflow ?? p.plannedOutflow) : p.plannedOutflow;
+    return baseIn * inMult - baseOut * outMult;
+  });
+
+  if (project.applyIncomeTax) {
+    return applyLossCarryforwardTax(raw, project.taxRateReference).afterTaxFlows;
+  }
+  return raw;
+}
+
+/**
+ * Evaluates 3 institutional scenarios (Pessimistic / Base / Optimistic) on remaining open periods.
+ */
+export function evaluateScenarios(
+  project: InvestmentProject
+): ScenarioEvaluation[] {
+  const rMonthly = annualPercentToMonthlyRate(project.discountRateAnnual);
+  const configs: Array<{
+    key: ScenarioEvaluation["key"];
+    label: string;
+    description: string;
+    inflowDeltaPct: number;
+    outflowDeltaPct: number;
+  }> = [
+    {
+      key: "pessimistic",
+      label: "Escenario Pesimista",
+      description: "Ingresos futuros -15% y egresos abiertos +10%",
+      inflowDeltaPct: -15,
+      outflowDeltaPct: 10,
+    },
+    {
+      key: "base",
+      label: "Escenario Base (Actualizado)",
+      description: "Reales cerrados + plan vigente sin desvíos adicionales",
+      inflowDeltaPct: 0,
+      outflowDeltaPct: 0,
+    },
+    {
+      key: "optimistic",
+      label: "Escenario Optimista",
+      description: "Ingresos futuros +15% y eficiencia en egresos -8%",
+      inflowDeltaPct: 15,
+      outflowDeltaPct: -8,
+    },
+  ];
+
+  return configs.map((cfg) => {
+    const series = buildStressedSeries(
+      project,
+      cfg.inflowDeltaPct,
+      cfg.outflowDeltaPct
+    );
+    const npv = calculateNPV(series, rMonthly);
+    const irrM = calculateIRR(series);
+    const irrAnnual = irrM !== null ? monthlyToAnnualRate(irrM) : null;
+    const simplePayback = calculateSimplePayback(series);
+    const discountedPayback = calculateDiscountedPayback(series, rMonthly);
+    const totalROI = calculateTotalROI(series);
+    const totalNet = series.reduce((a, b) => a + b, 0);
+
+    return {
+      ...cfg,
+      npv,
+      irrAnnual,
+      simplePayback,
+      discountedPayback,
+      totalROI,
+      totalNet,
+    };
+  });
+}
+
+/**
+ * Generates a 5x5 Sensitivity Matrix varying future inflows (-20%..+20%) vs outflows (-10%..+20%).
+ */
+export function calculateSensitivityMatrix(
+  project: InvestmentProject,
+  inflowSteps: readonly number[] = [-20, -10, 0, 10, 20],
+  outflowSteps: readonly number[] = [-10, -5, 0, 10, 20]
+): SensitivityCell[][] {
+  const rMonthly = annualPercentToMonthlyRate(project.discountRateAnnual);
+
+  return outflowSteps.map((outDelta) =>
+    inflowSteps.map((inDelta) => {
+      const series = buildStressedSeries(project, inDelta, outDelta);
+      const npv = calculateNPV(series, rMonthly);
+      const irrM = calculateIRR(series);
+      return {
+        inflowDeltaPct: inDelta,
+        outflowDeltaPct: outDelta,
+        npv,
+        irrAnnual: irrM !== null ? monthlyToAnnualRate(irrM) : null,
+      };
+    })
+  );
 }

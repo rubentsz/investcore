@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  AlertCircle,
   ArrowRight,
   Building2,
   Check,
@@ -13,6 +14,8 @@ import {
 import type {
   CountryCode,
   CurrencyCode,
+  FinancialPayoutMode,
+  ProductMixItem,
   ProjectTemplateType,
 } from "@/types/investcore";
 import { useInvestCore } from "@/context/InvestCoreContext";
@@ -22,6 +25,7 @@ import {
   formatCurrency,
   formatMonths,
   formatPercent,
+  getRecommendedDiscountRate,
 } from "@/lib/currency";
 import {
   type AnyTemplateParams,
@@ -34,8 +38,12 @@ import {
   createProjectFromTemplate,
   getDefaultTemplateParams,
 } from "@/lib/templates";
-import { evaluateProject } from "@/lib/finance-engine";
+import {
+  calculateProductMixSummary,
+  evaluateProject,
+} from "@/lib/finance-engine";
 import { FinanceTerm } from "@/components/FinanceTerm";
+import { ProductMixEditor } from "@/components/ProductMixEditor";
 
 const TEMPLATE_ICONS: Record<
   ProjectTemplateType,
@@ -73,8 +81,8 @@ export default function NewProjectPage() {
     "Proyecto generado con motor cuantitativo InvestCore."
   );
   const [startDate, setStartDate] = useState("2026-08");
-  const [discountRateAnnual, setDiscountRateAnnual] = useState<number>(
-    COUNTRIES.PY.defaultDiscountRate
+  const [discountRateAnnual, setDiscountRateAnnual] = useState<number>(() =>
+    getRecommendedDiscountRate("PY", "real_estate_dev")
   );
   const [inflationRateAnnual, setInflationRateAnnual] = useState<number>(
     COUNTRIES.PY.defaultInflationRate
@@ -102,6 +110,7 @@ export default function NewProjectPage() {
 
   const handleTemplateSelect = (nextType: ProjectTemplateType) => {
     setTemplateType(nextType);
+    setDiscountRateAnnual(getRecommendedDiscountRate(country, nextType));
     setParams(buildSyncedDefaults(nextType, currency, inflationRateAnnual));
     setName(getDefaultName(nextType));
   };
@@ -110,7 +119,9 @@ export default function NewProjectPage() {
     const cfg = COUNTRIES[nextCountry];
     setCountry(nextCountry);
     setCurrency(cfg.defaultCurrency);
-    setDiscountRateAnnual(cfg.defaultDiscountRate);
+    setDiscountRateAnnual(
+      getRecommendedDiscountRate(nextCountry, templateType)
+    );
     setInflationRateAnnual(cfg.defaultInflationRate);
     setParams(
       buildSyncedDefaults(
@@ -128,11 +139,21 @@ export default function NewProjectPage() {
     );
   };
 
-  const updateParam = (key: string, value: number | string) => {
-    setParams((prev) => ({
-      ...prev,
-      [key]: value,
-    }));
+  const updateParam = (
+    key: string,
+    value: number | string | ProductMixItem[]
+  ) => {
+    setParams((prev) => {
+      const next = { ...prev, [key]: value };
+      if (key === "productMix" && Array.isArray(value)) {
+        const mixSummary = calculateProductMixSummary(value);
+        return {
+          ...next,
+          variableCostPercent: mixSummary.weightedVariableCostPercent,
+        } as OperatingBusinessParams;
+      }
+      return next as AnyTemplateParams;
+    });
   };
 
   // Real-time quantitative preview powered by pure finance-engine.ts
@@ -186,6 +207,10 @@ export default function NewProjectPage() {
   };
 
   const ev = preview.evaluation;
+  const showHurdleRateNotice =
+    ev.baselineNPV < 0 &&
+    ev.baselineTotalNet > 0 &&
+    ev.baselineIRRAnnual !== null;
 
   return (
     <div className="space-y-6">
@@ -195,8 +220,9 @@ export default function NewProjectPage() {
           Nuevo Proyecto de Inversión
         </h1>
         <p className="mt-1 text-xs text-zinc-500 sm:text-sm">
-          Selecciona una plantilla sectorial, configura país y moneda, y genera
-          automáticamente la curva mensual de flujos de Mes 0 a Mes N.
+          Selecciona una plantilla sectorial, configura país, moneda y mix de
+          productos, y genera automáticamente la curva mensual de flujos de Mes
+          0 a Mes N.
         </p>
       </div>
 
@@ -377,7 +403,6 @@ export default function NewProjectPage() {
               </label>
             </div>
 
-            {/* Regional tax reference pill */}
             <div className="rounded-md border border-[#E5E7EB] bg-[#FAFAFA] px-3.5 py-2.5 text-[11px] text-zinc-600">
               <strong className="font-semibold text-zinc-800">
                 Referencia Fiscal {countryCfg.name}:
@@ -422,7 +447,10 @@ export default function NewProjectPage() {
                 currency={currency}
                 onChange={(k, v) => {
                   updateParam(k, v);
-                  if (k === "expectedInflationPercent" && typeof v === "number") {
+                  if (
+                    k === "expectedInflationPercent" &&
+                    typeof v === "number"
+                  ) {
                     setInflationRateAnnual(v);
                   }
                 }}
@@ -448,6 +476,34 @@ export default function NewProjectPage() {
                 {currency}
               </span>
             </div>
+
+            {/* Diagnostic notice when VAN < 0 solely because WACC > TIR */}
+            {showHurdleRateNotice && (
+              <div className="flex items-start gap-2 rounded-md border border-red-200/80 bg-red-50/50 p-3 text-[11px] leading-relaxed text-zinc-700">
+                <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#EF4444]" />
+                <div>
+                  <strong className="font-semibold text-[#EF4444]">
+                    VAN negativo por tasa de descuento exigida:
+                  </strong>{" "}
+                  el proyecto genera ganancia nominal positiva (
+                  <span className="tabular-nums font-medium">
+                    {formatCurrency(ev.baselineTotalNet, currency, {
+                      compact: true,
+                      signed: true,
+                    })}
+                  </span>
+                  ), pero su TIR (
+                  <span className="tabular-nums font-medium">
+                    {formatPercent(ev.baselineIRRAnnual)}
+                  </span>
+                  ) es menor que tu tasa de descuento (
+                  <span className="tabular-nums font-medium">
+                    {discountRateAnnual}%
+                  </span>
+                  ).
+                </div>
+              </div>
+            )}
 
             {/* Key simulated metrics */}
             <div className="grid grid-cols-2 gap-3">
@@ -485,7 +541,10 @@ export default function NewProjectPage() {
 
               <div className="rounded-md border border-[#E5E7EB] bg-[#FAFAFA] p-3">
                 <div className="text-[11px] text-zinc-500">
-                  <FinanceTerm termKey="payback-simple" label="Payback Simple" />
+                  <FinanceTerm
+                    termKey="payback-simple"
+                    label="Payback Simple"
+                  />
                 </div>
                 <div className="mt-1 text-sm font-semibold tabular-nums text-zinc-950">
                   {formatMonths(ev.baselineSimplePayback)}
@@ -846,6 +905,14 @@ function RentalPropertyFields({
         suffix="%"
       />
       <NumberInput
+        label="Plazo del Préstamo (meses)"
+        value={params.loanTermMonths}
+        onChange={(v) => onChange("loanTermMonths", Math.max(12, v))}
+        min={12}
+        step={12}
+        suffix="meses"
+      />
+      <NumberInput
         label="Horizonte de Evaluación (meses)"
         value={params.horizonMonths}
         onChange={(v) => onChange("horizonMonths", v)}
@@ -860,7 +927,7 @@ function RentalPropertyFields({
         step={0.25}
         suffix="%"
       />
-      <label className="block space-y-1">
+      <label className="block space-y-1 sm:col-span-2">
         <span className="text-xs font-medium text-zinc-700">
           Incluir Venta Residual al Final
         </span>
@@ -869,7 +936,7 @@ function RentalPropertyFields({
           onChange={(e) => onChange("includeExitSale", Number(e.target.value))}
           className="w-full rounded-md border border-[#E5E7EB] bg-white px-3 py-2 text-xs text-zinc-900 focus:border-[#2563EB] focus:outline-none"
         >
-          <option value={1}>Sí, incluir valor de salida en Mes N</option>
+          <option value={1}>Sí, incluir valor de salida neto de deuda en Mes N</option>
           <option value={0}>No, evaluar solo flujos de alquiler</option>
         </select>
       </label>
@@ -884,65 +951,68 @@ function OperatingBusinessFields({
 }: {
   params: OperatingBusinessParams;
   currency: CurrencyCode;
-  onChange: (k: string, v: number | string) => void;
+  onChange: (k: string, v: number | string | ProductMixItem[]) => void;
 }) {
   return (
-    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-      <NumberInput
-        label={
-          <FinanceTerm
-            termKey="capex"
-            label={`CAPEX Inicial Equipamiento (${currency})`}
-          />
-        }
-        value={params.initialCapex}
-        onChange={(v) => onChange("initialCapex", v)}
-        step={currency === "PYG" ? 5000000 : 1000}
-      />
-      <NumberInput
-        label={`Capital de Trabajo Inicial (${currency})`}
-        value={params.workingCapital}
-        onChange={(v) => onChange("workingCapital", v)}
-        step={currency === "PYG" ? 2000000 : 500}
-      />
-      <NumberInput
-        label={`Ingresos Mensuales Iniciales (${currency})`}
-        value={params.initialMonthlyRevenue}
-        onChange={(v) => onChange("initialMonthlyRevenue", v)}
-        step={currency === "PYG" ? 1000000 : 500}
-      />
-      <NumberInput
-        label="Crecimiento Mensual Proyectado (%)"
-        value={params.monthlyGrowthPercent}
-        onChange={(v) => onChange("monthlyGrowthPercent", v)}
-        step={0.5}
-        suffix="% / mes"
-      />
-      <NumberInput
-        label="Costo de Ventas Variable (%)"
-        value={params.variableCostPercent}
-        onChange={(v) => onChange("variableCostPercent", Math.min(99, v))}
-        step={1}
-        suffix="%"
-      />
-      <NumberInput
-        label={
-          <FinanceTerm
-            termKey="opex"
-            label={`Gastos Fijos Mensuales (${currency})`}
-          />
-        }
-        value={params.fixedMonthlyOpex}
-        onChange={(v) => onChange("fixedMonthlyOpex", v)}
-        step={currency === "PYG" ? 500000 : 100}
-      />
-      <NumberInput
-        label="Horizonte de Evaluación (meses)"
-        value={params.horizonMonths}
-        onChange={(v) => onChange("horizonMonths", v)}
-        min={6}
-        step={6}
-        suffix="meses"
+    <div className="space-y-5">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <NumberInput
+          label={
+            <FinanceTerm
+              termKey="capex"
+              label={`CAPEX Inicial Equipamiento (${currency})`}
+            />
+          }
+          value={params.initialCapex}
+          onChange={(v) => onChange("initialCapex", v)}
+          step={currency === "PYG" ? 5000000 : 1000}
+        />
+        <NumberInput
+          label={`Capital de Trabajo Inicial (${currency})`}
+          value={params.workingCapital}
+          onChange={(v) => onChange("workingCapital", v)}
+          step={currency === "PYG" ? 2000000 : 500}
+        />
+        <NumberInput
+          label={`Ingresos Mensuales Iniciales (${currency})`}
+          value={params.initialMonthlyRevenue}
+          onChange={(v) => onChange("initialMonthlyRevenue", v)}
+          step={currency === "PYG" ? 1000000 : 500}
+        />
+        <NumberInput
+          label="Crecimiento Mensual Proyectado (%)"
+          value={params.monthlyGrowthPercent}
+          onChange={(v) => onChange("monthlyGrowthPercent", v)}
+          step={0.5}
+          suffix="% / mes"
+        />
+        <NumberInput
+          label={
+            <FinanceTerm
+              termKey="opex"
+              label={`Gastos Fijos Mensuales (${currency})`}
+            />
+          }
+          value={params.fixedMonthlyOpex}
+          onChange={(v) => onChange("fixedMonthlyOpex", v)}
+          step={currency === "PYG" ? 500000 : 100}
+        />
+        <NumberInput
+          label="Horizonte de Evaluación (meses)"
+          value={params.horizonMonths}
+          onChange={(v) => onChange("horizonMonths", v)}
+          min={6}
+          step={6}
+          suffix="meses"
+        />
+      </div>
+
+      {/* Dynamic Product Mix Table */}
+      <ProductMixEditor
+        items={params.productMix}
+        onChange={(nextMix) => onChange("productMix", nextMix)}
+        fixedMonthlyCosts={params.fixedMonthlyOpex}
+        currency={currency}
       />
     </div>
   );
@@ -993,6 +1063,25 @@ function FinancialInvestmentFields({
         step={6}
         suffix="meses"
       />
+      <label className="block space-y-1">
+        <span className="text-xs font-medium text-zinc-700">
+          Modalidad de Cobro de Rendimientos
+        </span>
+        <select
+          value={params.payoutMode}
+          onChange={(e) =>
+            onChange("payoutMode", e.target.value as FinancialPayoutMode)
+          }
+          className="w-full rounded-md border border-[#E5E7EB] bg-white px-3 py-2 text-xs text-zinc-900 focus:border-[#2563EB] focus:outline-none"
+        >
+          <option value="compound_maturity">
+            Reinversión compuesta (rescate total al vencimiento)
+          </option>
+          <option value="monthly_interest">
+            Cobro de intereses / cupones mensuales (capital al final)
+          </option>
+        </select>
+      </label>
     </div>
   );
 }

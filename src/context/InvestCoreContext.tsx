@@ -40,6 +40,7 @@ interface InvestCoreContextValue {
   resetExchangeRates: () => void;
   getProjectById: (id: string) => InvestmentProject | undefined;
   addProject: (project: InvestmentProject) => void;
+  duplicateProject: (projectId: string) => string | null;
   updateProject: (
     projectId: string,
     updater: (prev: InvestmentProject) => InvestmentProject
@@ -136,6 +137,42 @@ export function InvestCoreProvider({
     });
     void persistProjectUpsert(project);
   }, []);
+
+  const duplicateProject = useCallback(
+    (projectId: string): string | null => {
+      const source = projects.find((p) => p.id === projectId);
+      if (!source) return null;
+
+      const newId = `proj-${Date.now().toString(36)}-${Math.random()
+        .toString(36)
+        .slice(2, 6)}`;
+      const now = new Date().toISOString();
+      const cloned: InvestmentProject = {
+        ...source,
+        id: newId,
+        name: `${source.name} (Copia)`,
+        templateParams: { ...source.templateParams },
+        productMix: source.productMix
+          ? source.productMix.map((item) => ({ ...item }))
+          : undefined,
+        periods: source.periods.map((period) => ({
+          ...period,
+          id: `${newId}-m${period.periodIndex}`,
+        })),
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      setProjects((prev) => {
+        const next = [cloned, ...prev];
+        saveLocalProjects(next);
+        return next;
+      });
+      void persistProjectUpsert(cloned);
+      return newId;
+    },
+    [projects]
+  );
 
   const updateProject = useCallback(
     (
@@ -260,6 +297,7 @@ export function InvestCoreProvider({
       resetExchangeRates,
       getProjectById,
       addProject,
+      duplicateProject,
       updateProject,
       deleteProject,
       updatePeriod,
@@ -278,6 +316,7 @@ export function InvestCoreProvider({
       resetExchangeRates,
       getProjectById,
       addProject,
+      duplicateProject,
       updateProject,
       deleteProject,
       updatePeriod,

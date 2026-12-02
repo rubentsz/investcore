@@ -12,6 +12,23 @@ export type ProjectTemplateType =
 
 export type PeriodStatus = "open" | "closed";
 
+export type FinancialPayoutMode = "compound_maturity" | "monthly_interest";
+
+export interface ProductMixItem {
+  id: string;
+  name: string;
+  salesSharePercent: number; // % of total sales (target sum = 100)
+  grossMarginPercent: number; // Gross margin % (0..99)
+}
+
+export interface ProductMixSummary {
+  totalSharePercent: number;
+  isValidSum: boolean;
+  weightedGrossMarginPercent: number;
+  weightedVariableCostPercent: number;
+  weightedMarginRatio: number; // 0..1
+}
+
 export interface CashflowPeriod {
   id: string;
   periodIndex: number; // 0 = Mes 0 (Inicial), 1..N = Meses operativos
@@ -37,11 +54,15 @@ export interface InvestmentProject {
   inflationRateAnnual?: number; // Percentage, e.g. 4 = 4%
   taxRateReference: number; // Percentage
   vatRateReference: number; // Percentage
+  applyIncomeTax?: boolean; // Simulate after-tax cashflows with loss carryforward
   equityInvested?: number; // Capital propio invertido (for Cash-on-Cash)
   propertyValue?: number; // Valor total de inversión inmobiliaria (for Cap Rate & LTV)
-  debtAmount?: number; // Deuda financiera (for LTV)
+  debtAmount?: number; // Deuda financiera (for LTV & Amortization)
+  loanRateAnnual?: number; // Tasa anual del préstamo (%) for French amortization
+  loanTermMonths?: number; // Plazo del préstamo en meses (default 180)
   fixedMonthlyCosts?: number; // Gastos fijos mensuales (for Break-even)
   variableMarginRatio?: number; // Margen de contribución 0..1 (for Break-even)
+  productMix?: ProductMixItem[]; // Operating business product mix
   templateParams: Record<string, number | string>;
   periods: CashflowPeriod[];
   createdAt: string;
@@ -64,6 +85,7 @@ export interface PeriodEvaluation {
   actualOutflow: number | null;
   actualNet: number | null;
   effectiveForecastNet: number;
+  estimatedTax: number; // Tax applied in this period when applyIncomeTax is active
   plannedCumulative: number;
   actualCumulative: number | null;
   forecastCumulative: number;
@@ -73,6 +95,11 @@ export interface PeriodEvaluation {
 }
 
 export interface ProjectEvaluation {
+  // Tax mode metadata
+  isAfterTax: boolean;
+  baselineTotalTax: number;
+  forecastTotalTax: number;
+
   // Capital & CAPEX
   capexPlanned: number;
   capexActual: number;
@@ -108,7 +135,7 @@ export interface ProjectEvaluation {
   baselineIRRAnnual: number | null; // decimal e.g. 0.185 = 18.5%
   forecastIRRMonthly: number | null;
   forecastIRRAnnual: number | null;
-  irrVariancePts: number | null; // forecast - baseline in decimal (e.g. -0.012 = -1.2pp)
+  irrVariancePts: number | null; // forecast - baseline in decimal
 
   // Payback (in months)
   baselineSimplePayback: number | null;
@@ -135,6 +162,47 @@ export interface ProjectEvaluation {
 
   // Period-by-period evaluated series
   periods: PeriodEvaluation[];
+}
+
+export interface ScenarioEvaluation {
+  key: "pessimistic" | "base" | "optimistic";
+  label: string;
+  description: string;
+  inflowDeltaPct: number;
+  outflowDeltaPct: number;
+  npv: number;
+  irrAnnual: number | null;
+  simplePayback: number | null;
+  discountedPayback: number | null;
+  totalROI: number | null;
+  totalNet: number;
+}
+
+export interface SensitivityCell {
+  inflowDeltaPct: number;
+  outflowDeltaPct: number;
+  npv: number;
+  irrAnnual: number | null;
+}
+
+export interface DebtAmortizationRow {
+  month: number;
+  openingBalance: number;
+  payment: number;
+  interest: number;
+  principal: number;
+  closingBalance: number;
+}
+
+export interface DebtAmortizationSummary {
+  principalAmount: number;
+  annualRatePercent: number;
+  termMonths: number;
+  monthlyPayment: number;
+  totalPayments: number;
+  totalInterest: number;
+  remainingBalanceAtHorizon: number;
+  rows: DebtAmortizationRow[];
 }
 
 export type GlossaryCategory =

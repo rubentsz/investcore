@@ -6,6 +6,7 @@ import {
   Circle,
   Download,
   Lock,
+  Pencil,
   Plus,
   RotateCcw,
 } from "lucide-react";
@@ -42,6 +43,7 @@ interface InlineMoneyCellProps {
   exchangeRates: ExchangeRates;
   onCommit: (nativeValue: number | null) => void;
   ariaLabel: string;
+  allowNull?: boolean;
 }
 
 function InlineMoneyCell({
@@ -52,6 +54,7 @@ function InlineMoneyCell({
   exchangeRates,
   onCommit,
   ariaLabel,
+  allowNull = true,
 }: InlineMoneyCellProps) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
@@ -83,7 +86,7 @@ function InlineMoneyCell({
     setEditing(false);
     const trimmed = draft.trim().replace(",", ".");
     if (trimmed === "") {
-      onCommit(null);
+      onCommit(allowNull ? null : 0);
       return;
     }
     const parsed = Number(trimmed);
@@ -131,7 +134,7 @@ function InlineMoneyCell({
       type="button"
       onClick={startEdit}
       aria-label={ariaLabel}
-      title="Haz clic para editar el monto real"
+      title="Haz clic para editar el monto"
       className={`w-full min-w-[105px] rounded border px-2 py-1 text-right text-xs tabular-nums transition-colors ${
         displayVal !== null
           ? "border-[#E5E7EB] bg-white font-medium text-zinc-900 hover:border-[#2563EB]/60"
@@ -157,6 +160,7 @@ export function ExecutionTable({
   const [statusFilter, setStatusFilter] = useState<"all" | "closed" | "open">(
     "all"
   );
+  const [editPlanMode, setEditPlanMode] = useState(false);
 
   const conv = (amount: number) =>
     convertAmount(amount, project.currency, displayCurrency, exchangeRates);
@@ -186,6 +190,11 @@ export function ExecutionTable({
           <p className="text-xs text-zinc-500">
             Edita cualquier celda real o cierra un período para recalcular VAN,
             TIR y Payback al instante.
+            {evaluation.isAfterTax && (
+              <span className="ml-1.5 inline-flex items-center rounded bg-zinc-100 px-1.5 py-0.5 text-[11px] font-medium text-zinc-700">
+                Flujo Neto después de impuestos ({project.taxRateReference}%)
+              </span>
+            )}
             {displayCurrency !== project.currency && (
               <span className="ml-1.5 inline-flex items-center rounded bg-blue-50 px-1.5 py-0.5 text-[11px] font-medium text-[#2563EB]">
                 Mostrando en {displayCurrency} (base {project.currency})
@@ -194,7 +203,7 @@ export function ExecutionTable({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="no-print flex flex-wrap items-center gap-2">
           {/* Status filter */}
           <div className="inline-flex items-center rounded-md border border-[#E5E7EB] bg-[#FAFAFA] p-0.5 text-xs">
             {(
@@ -226,6 +235,20 @@ export function ExecutionTable({
               </button>
             ))}
           </div>
+
+          <button
+            type="button"
+            onClick={() => setEditPlanMode((v) => !v)}
+            className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+              editPlanMode
+                ? "border-[#2563EB] bg-blue-50/60 text-[#2563EB]"
+                : "border-[#E5E7EB] bg-white text-zinc-700 hover:bg-[#FAFAFA]"
+            }`}
+            title="Habilitar edición inline de las columnas planificadas (presupuesto)"
+          >
+            <Pencil className="h-3.5 w-3.5" />
+            {editPlanMode ? "Editando Presupuesto" : "Editar Presupuesto"}
+          </button>
 
           <button
             type="button"
@@ -328,8 +351,25 @@ export function ExecutionTable({
                   </td>
 
                   {/* Planned Inflow */}
-                  <td className="px-3 py-2.5 text-right tabular-nums text-zinc-600 whitespace-nowrap">
-                    {formatCurrency(conv(row.plannedInflow), displayCurrency)}
+                  <td className="px-3 py-2 text-right tabular-nums text-zinc-600 whitespace-nowrap">
+                    {editPlanMode ? (
+                      <InlineMoneyCell
+                        value={rawPeriod?.plannedInflow ?? 0}
+                        placeholderValue={row.plannedInflow}
+                        projectCurrency={project.currency}
+                        displayCurrency={displayCurrency}
+                        exchangeRates={exchangeRates}
+                        allowNull={false}
+                        ariaLabel={`Ingresos planificados ${row.label}`}
+                        onCommit={(nativeVal) =>
+                          onUpdatePeriod(row.periodId, {
+                            plannedInflow: nativeVal ?? 0,
+                          })
+                        }
+                      />
+                    ) : (
+                      formatCurrency(conv(row.plannedInflow), displayCurrency)
+                    )}
                   </td>
 
                   {/* Actual Inflow (Inline Editable) */}
@@ -350,8 +390,25 @@ export function ExecutionTable({
                   </td>
 
                   {/* Planned Outflow */}
-                  <td className="px-3 py-2.5 text-right tabular-nums text-zinc-600 whitespace-nowrap">
-                    {formatCurrency(conv(row.plannedOutflow), displayCurrency)}
+                  <td className="px-3 py-2 text-right tabular-nums text-zinc-600 whitespace-nowrap">
+                    {editPlanMode ? (
+                      <InlineMoneyCell
+                        value={rawPeriod?.plannedOutflow ?? 0}
+                        placeholderValue={row.plannedOutflow}
+                        projectCurrency={project.currency}
+                        displayCurrency={displayCurrency}
+                        exchangeRates={exchangeRates}
+                        allowNull={false}
+                        ariaLabel={`Egresos planificados ${row.label}`}
+                        onCommit={(nativeVal) =>
+                          onUpdatePeriod(row.periodId, {
+                            plannedOutflow: nativeVal ?? 0,
+                          })
+                        }
+                      />
+                    ) : (
+                      formatCurrency(conv(row.plannedOutflow), displayCurrency)
+                    )}
                   </td>
 
                   {/* Actual Outflow (Inline Editable) */}

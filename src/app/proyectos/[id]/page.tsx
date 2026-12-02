@@ -4,18 +4,28 @@ import React, { Suspense, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import {
+  AlertCircle,
   ArrowLeft,
   ArrowUpRight,
   Building2,
   Calendar,
+  Copy,
+  FileText,
   Globe2,
+  Layers,
+  Percent,
   SlidersHorizontal,
+  TableProperties,
   Trash2,
   TrendingDown,
   TrendingUp,
 } from "lucide-react";
+import type { ProductMixItem } from "@/types/investcore";
 import { useInvestCore } from "@/context/InvestCoreContext";
-import { evaluateProject } from "@/lib/finance-engine";
+import {
+  calculateProductMixSummary,
+  evaluateProject,
+} from "@/lib/finance-engine";
 import {
   COUNTRIES,
   convertAmount,
@@ -24,10 +34,15 @@ import {
   formatPercent,
   resolveDisplayCurrency,
 } from "@/lib/currency";
-import { TEMPLATE_CATALOG } from "@/lib/templates";
+import { TEMPLATE_CATALOG, getDefaultProductMix } from "@/lib/templates";
 import { FinanceTerm } from "@/components/FinanceTerm";
 import { ProjectCharts } from "@/components/ProjectCharts";
 import { ExecutionTable } from "@/components/ExecutionTable";
+import { ScenarioAnalysisPanel } from "@/components/ScenarioAnalysisPanel";
+import { ProductMixEditor } from "@/components/ProductMixEditor";
+import { DebtAmortizationPanel } from "@/components/DebtAmortizationPanel";
+
+type ProjectDetailTab = "execution" | "scenarios" | "structure";
 
 function ProjectDetailContent() {
   const params = useParams<{ id: string }>();
@@ -36,6 +51,7 @@ function ProjectDetailContent() {
     getProjectById,
     displayCurrency: displayMode,
     exchangeRates,
+    duplicateProject,
     updateProject,
     updatePeriod,
     togglePeriodStatus,
@@ -43,7 +59,9 @@ function ProjectDetailContent() {
     deleteProject,
   } = useInvestCore();
 
+  const [activeTab, setActiveTab] = useState<ProjectDetailTab>("execution");
   const [showAssumptions, setShowAssumptions] = useState(false);
+  const [mixAppliedBanner, setMixAppliedBanner] = useState(false);
 
   const project = getProjectById(params.id);
 
@@ -90,6 +108,23 @@ function ProjectDetailContent() {
   const npvFavorable = evaluation.forecastNPV >= 0;
   const capexOverrun = evaluation.capexExecutionPct > 100.05;
 
+  const showHurdleRateNotice =
+    evaluation.forecastNPV < 0 &&
+    evaluation.forecastTotalNet > 0 &&
+    evaluation.forecastIRRAnnual !== null;
+
+  const hasProductMixSupport =
+    project.templateType === "operating_business" ||
+    Boolean(project.productMix && project.productMix.length > 0);
+  const activeProductMix: ProductMixItem[] =
+    project.productMix && project.productMix.length > 0
+      ? project.productMix
+      : getDefaultProductMix();
+  const openOperatingPeriodsCount = project.periods.filter(
+    (p) => p.periodIndex > 0 && p.status === "open"
+  ).length;
+  const hasDebt = Boolean(project.debtAmount && project.debtAmount > 0);
+
   const handleDelete = () => {
     if (
       typeof window !== "undefined" &&
@@ -102,6 +137,70 @@ function ProjectDetailContent() {
     }
   };
 
+  const handleDuplicate = () => {
+    const newId = duplicateProject(project.id);
+    if (newId) {
+      router.push(`/proyectos/${newId}`);
+    }
+  };
+
+  const handleToggleTax = () => {
+    updateProject(project.id, (p) => ({
+      ...p,
+      applyIncomeTax: !p.applyIncomeTax,
+    }));
+  };
+
+  const handlePrintReport = () => {
+    if (typeof window !== "undefined") {
+      window.print();
+    }
+  };
+
+  const handleProductMixChange = (nextMix: ProductMixItem[]) => {
+    const summary = calculateProductMixSummary(nextMix);
+    setMixAppliedBanner(false);
+    updateProject(project.id, (p) => ({
+      ...p,
+      productMix: nextMix,
+      variableMarginRatio: summary.weightedMarginRatio,
+      templateParams: {
+        ...p.templateParams,
+        variableCostPercent: summary.weightedVariableCostPercent,
+      },
+    }));
+  };
+
+  const handleApplyMixToOpenPeriods = () => {
+    const summary = calculateProductMixSummary(activeProductMix);
+    const fixedCosts = project.fixedMonthlyCosts ?? 0;
+    const varCostRatio = summary.weightedVariableCostPercent / 100;
+
+    updateProject(project.id, (p) => ({
+      ...p,
+      productMix: activeProductMix,
+      variableMarginRatio: summary.weightedMarginRatio,
+      periods: p.periods.map((period) => {
+        if (period.periodIndex === 0 || period.status === "closed") {
+          return period;
+        }
+        const nextOutflow =
+          p.currency === "PYG"
+            ? Math.round(period.plannedInflow * varCostRatio + fixedCosts)
+            : Math.round(
+                (period.plannedInflow * varCostRatio + fixedCosts) * 100
+              ) / 100;
+        return {
+          ...period,
+          plannedOutflow: nextOutflow,
+          notes: `Reproyectado con margen ponderado ${summary.weightedGrossMarginPercent.toFixed(1)}%`,
+        };
+      }),
+    }));
+    setMixAppliedBanner(true);
+    setTimeout(() => setMixAppliedBanner(false), 3000);
+  };
+
   return (
     <div className="space-y-6">
       {/* Top Breadcrumb & Header */}
@@ -110,12 +209,12 @@ function ProjectDetailContent() {
           <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500">
             <Link
               href="/"
-              className="inline-flex items-center gap-1 text-zinc-500 hover:text-zinc-900 transition-colors"
+              className="no-print inline-flex items-center gap-1 text-zinc-500 hover:text-zinc-900 transition-colors"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               Proyectos
             </Link>
-            <span className="text-zinc-300">/</span>
+            <span className="no-print text-zinc-300">/</span>
             <span className="inline-flex items-center gap-1 rounded border border-[#E5E7EB] bg-[#FAFAFA] px-2 py-0.5 text-[11px] font-medium text-zinc-700">
               <Building2 className="h-3 w-3 text-zinc-400" />
               {templateMeta?.shortTitle ?? project.templateType}
@@ -128,6 +227,11 @@ function ProjectDetailContent() {
               <Calendar className="h-3 w-3" />
               Inicio {project.startDate}
             </span>
+            {evaluation.isAfterTax && (
+              <span className="inline-flex items-center rounded border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-[#2563EB]">
+                Después de Imp. ({project.taxRateReference}% · Loss Carryforward)
+              </span>
+            )}
           </div>
 
           <h1 className="text-xl font-semibold tracking-tight text-zinc-950 sm:text-2xl">
@@ -140,23 +244,61 @@ function ProjectDetailContent() {
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        {/* Action Toolbar */}
+        <div className="no-print flex flex-wrap items-center gap-2 shrink-0">
+          {/* Before / After Tax Toggle */}
+          <button
+            type="button"
+            onClick={handleToggleTax}
+            title="Activar simulación de impuesto a la renta con compensación de pérdidas acumuladas (loss carryforward)"
+            className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+              project.applyIncomeTax
+                ? "border-[#2563EB] bg-blue-50/60 text-[#2563EB]"
+                : "border-[#E5E7EB] bg-white text-zinc-700 hover:bg-[#FAFAFA]"
+            }`}
+          >
+            <Percent className="h-3.5 w-3.5" />
+            {project.applyIncomeTax
+              ? `d/Imp. (${project.taxRateReference}%)`
+              : "Antes de Imp."}
+          </button>
+
           <button
             type="button"
             onClick={() => setShowAssumptions((v) => !v)}
-            className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors ${
+            className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors ${
               showAssumptions
                 ? "border-[#2563EB] bg-blue-50/40 text-[#2563EB]"
                 : "border-[#E5E7EB] bg-white text-zinc-700 hover:bg-[#FAFAFA]"
             }`}
           >
             <SlidersHorizontal className="h-3.5 w-3.5" />
-            Supuestos ({project.discountRateAnnual}% desc.)
+            Supuestos ({project.discountRateAnnual}%)
+          </button>
+
+          <button
+            type="button"
+            onClick={handleDuplicate}
+            title="Clonar proyecto para crear variante What-If"
+            className="inline-flex items-center gap-1.5 rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-[#FAFAFA] transition-colors"
+          >
+            <Copy className="h-3.5 w-3.5 text-zinc-500" />
+            Duplicar
+          </button>
+
+          <button
+            type="button"
+            onClick={handlePrintReport}
+            title="Imprimir o guardar Reporte Ejecutivo en PDF"
+            className="inline-flex items-center gap-1.5 rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-[#FAFAFA] transition-colors"
+          >
+            <FileText className="h-3.5 w-3.5 text-zinc-500" />
+            PDF
           </button>
 
           <Link
             href="/comparador"
-            className="inline-flex items-center gap-1.5 rounded-md border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-[#FAFAFA] transition-colors"
+            className="inline-flex items-center gap-1 rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-[#FAFAFA] transition-colors"
           >
             Comparar
             <ArrowUpRight className="h-3.5 w-3.5 text-zinc-400" />
@@ -175,7 +317,7 @@ function ProjectDetailContent() {
 
       {/* Collapsible Live Sensitivity & Regional Tax Strip */}
       {showAssumptions && (
-        <div className="rounded-lg border border-[#E5E7EB] bg-[#FAFAFA] p-4">
+        <div className="no-print rounded-lg border border-[#E5E7EB] bg-[#FAFAFA] p-4">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <label className="block space-y-1">
               <span className="text-[11px] font-medium text-zinc-600">
@@ -226,18 +368,31 @@ function ProjectDetailContent() {
               />
             </label>
 
-            <div className="space-y-1">
-              <span className="block text-[11px] font-medium text-zinc-600">
-                Referencia Fiscal ({countryCfg.name})
+            <label className="block space-y-1">
+              <span className="text-[11px] font-medium text-zinc-600">
+                Impuesto a la Renta Aplicable (%)
               </span>
-              <div className="rounded-md border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs text-zinc-700 tabular-nums">
-                IVA {project.vatRateReference}% · Renta{" "}
-                {project.taxRateReference}%
-              </div>
+              <input
+                type="number"
+                step="0.5"
+                min="0"
+                max="60"
+                value={project.taxRateReference}
+                onChange={(e) => {
+                  const val = parseFloat(e.target.value);
+                  if (Number.isFinite(val) && val >= 0) {
+                    updateProject(project.id, (p) => ({
+                      ...p,
+                      taxRateReference: val,
+                    }));
+                  }
+                }}
+                className="w-full rounded-md border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs tabular-nums text-zinc-900 focus:border-[#2563EB] focus:outline-none"
+              />
               <p className="text-[10px] text-zinc-400">
                 {countryCfg.incomeTaxNote}
               </p>
-            </div>
+            </label>
 
             <div className="space-y-1">
               <span className="block text-[11px] font-medium text-zinc-600">
@@ -255,7 +410,35 @@ function ProjectDetailContent() {
         </div>
       )}
 
-      {/* 4 Primary Comparative KPI Cards */}
+      {/* Diagnostic Banner when VAN < 0 solely because WACC > TIR */}
+      {showHurdleRateNotice && (
+        <div className="flex items-start gap-2.5 rounded-lg border border-red-200/80 bg-red-50/40 px-4 py-3 text-xs leading-relaxed text-zinc-700">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#EF4444]" />
+          <div>
+            <strong className="font-semibold text-[#EF4444]">
+              Diagnóstico de VAN negativo:
+            </strong>{" "}
+            el proyecto genera un flujo neto acumulado positivo de{" "}
+            <strong className="tabular-nums text-zinc-900">
+              {formatCurrency(conv(evaluation.forecastTotalNet), activeCurrency, {
+                signed: true,
+              })}
+            </strong>
+            , pero su TIR anual actualizada (
+            <strong className="tabular-nums text-zinc-900">
+              {formatPercent(evaluation.forecastIRRAnnual)}
+            </strong>
+            ) está por debajo de tu tasa de descuento exigida (
+            <strong className="tabular-nums text-zinc-900">
+              {project.discountRateAnnual}%
+            </strong>
+            ). Ajusta los supuestos o mejora los márgenes para crear valor sobre
+            tu costo de oportunidad.
+          </div>
+        </div>
+      )}
+
+      {/* 4 Primary Comparative KPI Cards (Always visible across tabs & print) */}
       <section
         aria-label="Indicadores clave comparativos"
         className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4"
@@ -292,7 +475,6 @@ function ProjectDetailContent() {
             </div>
           </div>
 
-          {/* Minimal execution progress bar */}
           <div className="mt-3.5">
             <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-100">
               <div
@@ -381,7 +563,14 @@ function ProjectDetailContent() {
         <div className="rounded-lg border border-[#E5E7EB] bg-white p-4 sm:p-5 flex flex-col justify-between">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-medium text-zinc-500">
-              <FinanceTerm termKey="tir" label="TIR Anual (Actualizada)" />
+              <FinanceTerm
+                termKey="tir"
+                label={
+                  evaluation.isAfterTax
+                    ? "TIR Anual (d/Imp.)"
+                    : "TIR Anual (Actualizada)"
+                }
+              />
             </span>
             {irrDeltaBps !== null && (
               <span
@@ -457,7 +646,14 @@ function ProjectDetailContent() {
         <div className="rounded-lg border border-[#E5E7EB] bg-white p-4 sm:p-5 flex flex-col justify-between">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-medium text-zinc-500">
-              <FinanceTerm termKey="van" label="VAN (NPV) Actualizado" />
+              <FinanceTerm
+                termKey="van"
+                label={
+                  evaluation.isAfterTax
+                    ? "VAN Actualizado (d/Imp.)"
+                    : "VAN (NPV) Actualizado"
+                }
+              />
             </span>
             <span
               className={`rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
@@ -514,7 +710,7 @@ function ProjectDetailContent() {
         </div>
       </section>
 
-      {/* Secondary Quantitative Metrics Strip (ROI, Cap Rate, Cash-on-Cash, NOI, Break-even, Nominal vs Real) */}
+      {/* Secondary Quantitative Metrics Strip */}
       <section className="grid grid-cols-2 gap-3 rounded-lg border border-[#E5E7EB] bg-[#FAFAFA] p-4 sm:grid-cols-3 lg:grid-cols-6">
         <div className="space-y-0.5">
           <div className="text-[11px] font-medium text-zinc-500">
@@ -584,7 +780,9 @@ function ProjectDetailContent() {
                 activeCurrency
               )}
             </div>
-            <div className="text-[10px] text-zinc-400">Ingreso mensual mín.</div>
+            <div className="text-[10px] text-zinc-400">
+              Ingreso mensual mín.
+            </div>
           </div>
         )}
 
@@ -597,6 +795,23 @@ function ProjectDetailContent() {
               {formatPercent(evaluation.ltv)}
             </div>
             <div className="text-[10px] text-zinc-400">Deuda / Activo</div>
+          </div>
+        )}
+
+        {evaluation.isAfterTax && (
+          <div className="space-y-0.5">
+            <div className="text-[11px] font-medium text-zinc-500">
+              Impuesto Est. Total
+            </div>
+            <div className="text-sm font-semibold tabular-nums text-[#EF4444]">
+              {formatCurrency(
+                conv(evaluation.forecastTotalTax),
+                activeCurrency
+              )}
+            </div>
+            <div className="text-[10px] tabular-nums text-zinc-400">
+              Tasa {project.taxRateReference}% (c/loss carryforward)
+            </div>
           </div>
         )}
 
@@ -636,31 +851,131 @@ function ProjectDetailContent() {
             })}
           </div>
           <div className="text-[10px] tabular-nums text-zinc-400">
-            Plan: {formatCurrency(conv(evaluation.baselineTotalNet), activeCurrency)}
+            Plan:{" "}
+            {formatCurrency(conv(evaluation.baselineTotalNet), activeCurrency)}
           </div>
         </div>
       </section>
 
-      {/* Comparative Recharts Section */}
-      <ProjectCharts
-        project={project}
-        evaluation={evaluation}
-        displayCurrency={activeCurrency}
-        exchangeRates={exchangeRates}
-      />
+      {/* Minimalist Section Tabs */}
+      <div
+        className="no-print flex items-center gap-1 border-b border-[#E5E7EB]"
+        role="tablist"
+        aria-label="Vistas del proyecto"
+      >
+        {(
+          [
+            {
+              id: "execution",
+              label: "Ejecución Real",
+              icon: TableProperties,
+            },
+            {
+              id: "scenarios",
+              label: "Escenarios y Sensibilidad",
+              icon: TrendingUp,
+            },
+            {
+              id: "structure",
+              label:
+                hasProductMixSupport && hasDebt
+                  ? "Mix de Productos y Deuda"
+                  : hasProductMixSupport
+                    ? "Mix de Productos"
+                    : hasDebt
+                      ? "Amortización de Deuda"
+                      : "Estructura (Mix / Deuda)",
+              icon: Layers,
+            },
+          ] as const
+        ).map((tab) => {
+          const Icon = tab.icon;
+          const active = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setActiveTab(tab.id)}
+              className={`-mb-px inline-flex items-center gap-1.5 border-b-2 px-3.5 py-2.5 text-xs font-medium transition-colors ${
+                active
+                  ? "border-[#2563EB] text-zinc-950"
+                  : "border-transparent text-zinc-500 hover:border-zinc-300 hover:text-zinc-900"
+              }`}
+            >
+              <Icon
+                className={`h-3.5 w-3.5 ${
+                  active ? "text-[#2563EB]" : "text-zinc-400"
+                }`}
+              />
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
 
-      {/* Master Execution Table */}
-      <ExecutionTable
-        project={project}
-        evaluation={evaluation}
-        displayCurrency={activeCurrency}
-        exchangeRates={exchangeRates}
-        onUpdatePeriod={(periodId, patch) =>
-          updatePeriod(project.id, periodId, patch)
-        }
-        onToggleStatus={(periodId) => togglePeriodStatus(project.id, periodId)}
-        onAddPeriod={() => addPeriodToProject(project.id)}
-      />
+      {/* Tab 1: Execution Real vs Planned */}
+      {activeTab === "execution" && (
+        <div className="space-y-6">
+          <ProjectCharts
+            project={project}
+            evaluation={evaluation}
+            displayCurrency={activeCurrency}
+            exchangeRates={exchangeRates}
+          />
+
+          <ExecutionTable
+            project={project}
+            evaluation={evaluation}
+            displayCurrency={activeCurrency}
+            exchangeRates={exchangeRates}
+            onUpdatePeriod={(periodId, patch) =>
+              updatePeriod(project.id, periodId, patch)
+            }
+            onToggleStatus={(periodId) =>
+              togglePeriodStatus(project.id, periodId)
+            }
+            onAddPeriod={() => addPeriodToProject(project.id)}
+          />
+        </div>
+      )}
+
+      {/* Tab 2: Scenarios & 5x5 Sensitivity Matrix */}
+      {activeTab === "scenarios" && (
+        <ScenarioAnalysisPanel
+          project={project}
+          displayCurrency={activeCurrency}
+          exchangeRates={exchangeRates}
+        />
+      )}
+
+      {/* Tab 3: Structure (Product Mix + French Debt Amortization) */}
+      {activeTab === "structure" && (
+        <div className="space-y-6">
+          {hasProductMixSupport && (
+            <ProductMixEditor
+              items={activeProductMix}
+              onChange={handleProductMixChange}
+              fixedMonthlyCosts={
+                project.fixedMonthlyCosts
+                  ? conv(project.fixedMonthlyCosts)
+                  : undefined
+              }
+              currency={activeCurrency}
+              onApplyToOpenPeriods={handleApplyMixToOpenPeriods}
+              openPeriodsCount={openOperatingPeriodsCount}
+              appliedFeedback={mixAppliedBanner}
+            />
+          )}
+
+          <DebtAmortizationPanel
+            project={project}
+            displayCurrency={activeCurrency}
+            exchangeRates={exchangeRates}
+          />
+        </div>
+      )}
     </div>
   );
 }
