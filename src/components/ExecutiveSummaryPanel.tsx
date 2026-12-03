@@ -185,13 +185,16 @@ export function ExecutiveSummaryPanel({
       <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-lg border border-[#E5E7EB] bg-white p-4">
           <div className="text-[11px] font-medium text-zinc-500">
-            1. ¿Cuánto pongo y cuándo vuelve?
+            1. ¿Cuánto se invierte y cuándo vuelve?
           </div>
           <div className="mt-1.5 text-sm font-semibold tabular-nums text-zinc-950">
-            {formatCurrency(
-              conv(evaluation.capexActual > 0 ? evaluation.capexActual : evaluation.capexPlanned),
-              displayCurrency,
-              { compact: true }
+            {formatCurrency(conv(evaluation.capexPlanned), displayCurrency, {
+              compact: true,
+            })}
+            {evaluation.capexActual > 0 && (
+              <span className="ml-1.5 text-[11px] font-normal text-zinc-500">
+                ({evaluation.capexExecutionPct.toFixed(0)}% ejec.)
+              </span>
             )}
           </div>
           <p className="mt-1 text-[11px] text-zinc-500 tabular-nums">
@@ -229,12 +232,18 @@ export function ExecutiveSummaryPanel({
               ? `${be.safetyCajaPct >= 0 ? "+" : ""}${be.safetyCajaPct.toFixed(1)}% margen`
               : evaluation.dscrMin !== null
                 ? `DSCR ${evaluation.dscrMin.toFixed(2)}x`
-                : "Sin apalancamiento"}
+                : project.debtAmount && project.debtAmount > 0
+                  ? evaluation.ltv !== null
+                    ? `LTV ${formatPercent(evaluation.ltv)}`
+                    : "Con financiamiento"
+                  : "Sin apalancamiento"}
           </div>
           <p className="mt-1 text-[11px] text-zinc-500 tabular-nums">
             {evaluation.dscrMin !== null
               ? `DSCR mín: ${evaluation.dscrMin.toFixed(2)}x (meta >= 1.25x)`
-              : "100% financiado con capital propio"}
+              : project.debtAmount && project.debtAmount > 0
+                ? `Deuda: ${formatCurrency(conv(project.debtAmount), displayCurrency, { compact: true })} (${project.loanRateAnnual ?? 0}% anual)`
+                : "100% financiado con capital propio"}
           </p>
         </div>
 
@@ -284,6 +293,8 @@ export function ExecutiveSummaryPanel({
                 (Math.abs(lever.npvDelta) / maxAbsLever) * 100
               );
               const positive = lever.npvDelta >= 0;
+              const irrDeltaPctPts =
+                lever.irrDeltaPts !== null ? lever.irrDeltaPts * 100 : null;
               return (
                 <div key={lever.id} className="space-y-1">
                   <div className="flex items-center justify-between gap-2 text-xs">
@@ -314,10 +325,10 @@ export function ExecutiveSummaryPanel({
                   </div>
                   <div className="flex items-center justify-between text-[10px] text-zinc-400">
                     <span>{lever.changeDescription}</span>
-                    {lever.irrDeltaPts !== null && (
+                    {irrDeltaPctPts !== null && (
                       <span className="tabular-nums">
-                        TIR {lever.irrDeltaPts >= 0 ? "+" : ""}
-                        {lever.irrDeltaPts.toFixed(1)} pp
+                        TIR {irrDeltaPctPts >= 0 ? "+" : ""}
+                        {irrDeltaPctPts.toFixed(1)} pp
                       </span>
                     )}
                   </div>

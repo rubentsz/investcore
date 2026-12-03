@@ -60,6 +60,7 @@ import { BreakEvenPanel } from "@/components/BreakEvenPanel";
 import { MoneyFlowSankey } from "@/components/MoneyFlowSankey";
 import { ExecutiveSummaryPanel } from "@/components/ExecutiveSummaryPanel";
 import { EditProjectDrawer } from "@/components/EditProjectDrawer";
+import { ProjectPdfReport } from "@/components/ProjectPdfReport";
 import { NumericInput } from "@/components/NumericInput";
 
 type ProjectDetailTab =
@@ -179,9 +180,17 @@ function ProjectDetailContent() {
   };
 
   const handlePrintReport = () => {
-    if (typeof window !== "undefined") {
-      window.print();
-    }
+    if (typeof window === "undefined") return;
+    const prevTitle = document.title;
+    const cleanName = project.name.replace(/[\\/:*?"<>|]+/g, "").trim();
+    document.title = `InvestCore - ${cleanName} (${activeCurrency})`;
+    const restore = () => {
+      document.title = prevTitle;
+      window.removeEventListener("afterprint", restore);
+    };
+    window.addEventListener("afterprint", restore);
+    window.print();
+    setTimeout(restore, 1500);
   };
 
   const handleExportExcel = () => {
@@ -283,8 +292,9 @@ function ProjectDetailContent() {
   };
 
   return (
-    <div className="space-y-6">
-      {/* Top Breadcrumb, Full-Width Title & Grouped Action Bar */}
+    <>
+      <div className="space-y-6 print:hidden">
+        {/* Top Breadcrumb, Full-Width Title & Grouped Action Bar */}
       <header className="space-y-4 border-b border-[#E5E7EB] pb-5">
         {/* Tier 1: Breadcrumb + Metadata + Full-Width Title */}
         <div className="space-y-2">
@@ -1226,7 +1236,18 @@ function ProjectDetailContent() {
         onClose={() => setEditDrawerOpen(false)}
         onSave={(updated) => updateProject(project.id, () => updated)}
       />
-    </div>
+      </div>
+
+      {/* Dedicated Executive Multi-Page PDF / Print Dossier */}
+      <div className="hidden print:block">
+        <ProjectPdfReport
+          project={project}
+          evaluation={evaluation}
+          displayCurrency={activeCurrency}
+          exchangeRates={exchangeRates}
+        />
+      </div>
+    </>
   );
 }
 

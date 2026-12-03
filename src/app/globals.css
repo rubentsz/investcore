@@ -81,29 +81,64 @@ html,
 }
 
 /* Clean executive PDF print stylesheet */
+@page {
+  size: A4 portrait;
+  margin: 12mm 11mm 14mm 11mm;
+}
+
 @media print {
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
   aside,
   header,
+  nav,
   .no-print {
     display: none !important;
   }
 
+  html,
   body {
     background: #ffffff !important;
     color: #09090b !important;
-    font-size: 11px !important;
+    font-size: 10.5px !important;
+    line-height: 1.4 !important;
   }
 
   main {
     padding: 0 !important;
     margin: 0 !important;
     max-width: 100% !important;
+    width: 100% !important;
   }
 
-  section,
-  article {
+  .pdf-avoid-break {
     break-inside: avoid;
     page-break-inside: avoid;
-    box-shadow: none !important;
+  }
+
+  .pdf-page-break {
+    break-before: page;
+    page-break-before: always;
+  }
+
+  table {
+    border-collapse: collapse;
+    width: 100%;
+  }
+
+  thead {
+    display: table-header-group;
+  }
+
+  tfoot {
+    display: table-row-group;
+  }
+
+  tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
 }
