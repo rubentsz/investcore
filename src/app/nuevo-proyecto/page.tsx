@@ -1035,22 +1035,107 @@ function RealEstateDevFields({
   currency: CurrencyCode;
   onChange: (k: string, v: number | string) => void;
 }) {
-  const totalCost =
-    Math.max(0, params.landCost) +
-    Math.max(0, params.constructionCostPerM2) * Math.max(0, params.sellableAreaM2);
+  const isBarter = params.landPaymentMode === "barter_m2";
+  const totalArea = Math.max(0, params.sellableAreaM2);
+  const barterPct = isBarter
+    ? Math.min(70, Math.max(0, params.landBarterPercent || 0))
+    : 0;
+  const barterAreaM2 = totalArea * (barterPct / 100);
+  const developerAreaM2 = Math.max(0, totalArea - barterAreaM2);
+  const impliedLandValue = barterAreaM2 * Math.max(0, params.salePricePerM2);
+  const developerGrossSales =
+    developerAreaM2 * Math.max(0, params.salePricePerM2);
+
+  const totalConstruction =
+    Math.max(0, params.constructionCostPerM2) * totalArea;
+  const upfrontLandCash = isBarter
+    ? Math.max(0, params.landBarterUpfrontCost || 0)
+    : Math.max(0, params.landCost);
+  const totalCost = upfrontLandCash + totalConstruction;
   const finPct = Math.min(90, Math.max(0, params.financedPercent || 0));
   const financedAmount = totalCost * (finPct / 100);
   const equityCostShare = Math.max(0, totalCost - financedAmount);
 
   return (
     <div className="space-y-5">
+      {/* Land Structure Mode Selector: Cash Purchase vs Barter by m2 */}
+      <div className="space-y-2">
+        <div className="text-xs font-medium text-zinc-700">
+          Modalidad de Adquisición del Terreno
+        </div>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <button
+            type="button"
+            onClick={() => onChange("landPaymentMode", "cash")}
+            className={`rounded-md border px-3 py-2.5 text-left transition-colors ${
+              !isBarter
+                ? "border-[#2563EB] bg-blue-50/40 ring-1 ring-[#2563EB]/20"
+                : "border-[#E5E7EB] bg-white hover:bg-[#FAFAFA]"
+            }`}
+          >
+            <div
+              className={`text-xs font-semibold ${
+                !isBarter ? "text-[#2563EB]" : "text-zinc-900"
+              }`}
+            >
+              Compra al Contado (Mes 0)
+            </div>
+            <div className="mt-0.5 text-[11px] text-zinc-500">
+              Abonas el terreno al inicio y vendes el 100% de los m².
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onChange("landPaymentMode", "barter_m2")}
+            className={`rounded-md border px-3 py-2.5 text-left transition-colors ${
+              isBarter
+                ? "border-[#2563EB] bg-blue-50/40 ring-1 ring-[#2563EB]/20"
+                : "border-[#E5E7EB] bg-white hover:bg-[#FAFAFA]"
+            }`}
+          >
+            <div
+              className={`text-xs font-semibold ${
+                isBarter ? "text-[#2563EB]" : "text-zinc-900"
+              }`}
+            >
+              Canje por m² (Permuta de Terreno)
+            </div>
+            <div className="mt-0.5 text-[11px] text-zinc-500">
+              Sin compra de terreno en Mes 0; cedes un % de m² terminados.
+            </div>
+          </button>
+        </div>
+      </div>
+
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <FieldInput
-          label={`Costo de Terreno (${currency})`}
-          value={params.landCost}
-          currency={currency}
-          onChange={(v) => onChange("landCost", v)}
-        />
+        {!isBarter ? (
+          <FieldInput
+            label={`Costo de Terreno — Mes 0 (${currency})`}
+            value={params.landCost}
+            currency={currency}
+            onChange={(v) => onChange("landCost", v)}
+          />
+        ) : (
+          <>
+            <FieldInput
+              label="% de m² Cedidos en Canje (Incidencia)"
+              value={params.landBarterPercent}
+              decimals={1}
+              min={1}
+              max={70}
+              onChange={(v) => onChange("landBarterPercent", v)}
+              suffix="% m²"
+            />
+            <FieldInput
+              label={`Gastos Iniciales: Proyecto/Permisos Mes 0 (${currency})`}
+              value={params.landBarterUpfrontCost}
+              currency={currency}
+              onChange={(v) => onChange("landBarterUpfrontCost", v)}
+            />
+          </>
+        )}
+
         <FieldInput
           label={`Costo de Construcción / m² (${currency})`}
           value={params.constructionCostPerM2}
@@ -1058,7 +1143,11 @@ function RealEstateDevFields({
           onChange={(v) => onChange("constructionCostPerM2", v)}
         />
         <FieldInput
-          label="Superficie Vendible (m²)"
+          label={
+            isBarter
+              ? "Superficie Total Construida / Vendible (m²)"
+              : "Superficie Vendible (m²)"
+          }
           value={params.sellableAreaM2}
           decimals={0}
           min={1}
@@ -1100,7 +1189,11 @@ function RealEstateDevFields({
           label={
             <FinanceTerm
               termKey="tasa-absorcion"
-              label="Porcentaje de Preventa (%)"
+              label={
+                isBarter
+                  ? "Porcentaje de Preventa sobre m² Propios (%)"
+                  : "Porcentaje de Preventa (%)"
+              }
             />
           }
           value={params.presalePercent}
@@ -1119,6 +1212,65 @@ function RealEstateDevFields({
         />
       </div>
 
+      {/* Live Barter Breakdown Card */}
+      {isBarter && (
+        <div className="rounded-lg border border-blue-200/80 bg-blue-50/30 p-3.5 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-blue-200/60 pb-2">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-[#2563EB]">
+              Resumen del Canje por m² (Permuta)
+            </span>
+            <span className="text-[11px] font-medium tabular-nums text-zinc-600">
+              Construyes {totalArea.toLocaleString("es-ES")} m² (100% de obra)
+            </span>
+          </div>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 text-xs">
+            <div className="rounded-md border border-[#E5E7EB] bg-white px-3 py-2">
+              <div className="text-[10px] text-zinc-500">
+                m² Cedidos al Terrenista ({barterPct.toFixed(1)}%)
+              </div>
+              <div className="mt-0.5 font-semibold tabular-nums text-zinc-900">
+                {barterAreaM2.toLocaleString("es-ES", {
+                  maximumFractionDigits: 1,
+                })}{" "}
+                m²
+              </div>
+              <div className="text-[10px] text-zinc-400 tabular-nums">
+                Valor implícito:{" "}
+                {formatCurrency(impliedLandValue, currency, { compact: true })}
+              </div>
+            </div>
+            <div className="rounded-md border border-[#E5E7EB] bg-white px-3 py-2">
+              <div className="text-[10px] text-zinc-500">
+                m² Comercializables Propios ({(100 - barterPct).toFixed(1)}%)
+              </div>
+              <div className="mt-0.5 font-semibold tabular-nums text-[#10B981]">
+                {developerAreaM2.toLocaleString("es-ES", {
+                  maximumFractionDigits: 1,
+                })}{" "}
+                m²
+              </div>
+              <div className="text-[10px] text-zinc-400 tabular-nums">
+                Ventas brutas:{" "}
+                {formatCurrency(developerGrossSales, currency, {
+                  compact: true,
+                })}
+              </div>
+            </div>
+            <div className="rounded-md border border-[#E5E7EB] bg-white px-3 py-2">
+              <div className="text-[10px] text-zinc-500">
+                Caja Inicial Requerida (Mes 0)
+              </div>
+              <div className="mt-0.5 font-semibold tabular-nums text-zinc-900">
+                {formatCurrency(upfrontLandCash, currency, { compact: true })}
+              </div>
+              <div className="text-[10px] text-zinc-400">
+                Solo proyecto/permisos (sin compra)
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Optional Construction / Development Bank Financing */}
       <div className="rounded-md border border-[#E5E7EB] bg-[#FAFAFA]/60 p-3.5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1127,14 +1279,17 @@ function RealEstateDevFields({
               Financiamiento Bancario de Obra / Deuda (Opcional)
             </div>
             <p className="text-[11px] text-zinc-500">
-              Financia un porcentaje del costo total (terreno + construcción);
-              el saldo remanente se cancela al entregar las unidades.
+              {isBarter
+                ? "Financia un porcentaje del costo efectivo de obra + gastos iniciales; el saldo remanente se cancela al entregar las unidades."
+                : "Financia un porcentaje del costo total (terreno + construcción); el saldo remanente se cancela al entregar las unidades."}
             </p>
           </div>
           {finPct > 0 && (
             <span className="rounded border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-[#2563EB]">
-              Deuda: {formatCurrency(financedAmount, currency, { compact: true })} ·
-              Costo Propio: {formatCurrency(equityCostShare, currency, { compact: true })}
+              Deuda:{" "}
+              {formatCurrency(financedAmount, currency, { compact: true })} ·
+              Costo Propio:{" "}
+              {formatCurrency(equityCostShare, currency, { compact: true })}
             </span>
           )}
         </div>
@@ -1144,7 +1299,11 @@ function RealEstateDevFields({
             label={
               <FinanceTerm
                 termKey="ltv"
-                label="% Costo Total Financiado con Deuda (LTC)"
+                label={
+                  isBarter
+                    ? "% Costo de Obra Financiado con Deuda (LTC)"
+                    : "% Costo Total Financiado con Deuda (LTC)"
+                }
               />
             }
             value={params.financedPercent}

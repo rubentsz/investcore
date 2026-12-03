@@ -93,9 +93,13 @@ export const TEMPLATE_CATALOG: TemplateMetadata[] = [
 ];
 
 export type DisbursementCurve = "uniforme" | "curva_s" | "acelerada";
+export type LandPaymentMode = "cash" | "barter_m2";
 
 export interface RealEstateDevParams {
+  landPaymentMode: LandPaymentMode;
   landCost: number;
+  landBarterPercent: number;
+  landBarterUpfrontCost: number;
   constructionCostPerM2: number;
   sellableAreaM2: number;
   salePricePerM2: number;
@@ -375,7 +379,10 @@ export function getDefaultTemplateParams(
   switch (templateType) {
     case "real_estate_dev":
       return {
+        landPaymentMode: "cash",
         landCost: scaleFromUsd(180_000, currency),
+        landBarterPercent: 20,
+        landBarterUpfrontCost: scaleFromUsd(25_000, currency),
         constructionCostPerM2:
           currency === "PYG"
             ? 5_400_000
@@ -546,9 +553,17 @@ export function generateCashflowPeriods(
   if (templateType === "real_estate_dev") {
     const p = params as RealEstateDevParams;
     const months = Math.max(3, Math.min(60, Math.round(p.durationMonths)));
+    const isBarter = p.landPaymentMode === "barter_m2";
+    const barterPct = isBarter
+      ? Math.min(70, Math.max(0, p.landBarterPercent || 0))
+      : 0;
+    const developerSellableM2 = p.sellableAreaM2 * (1 - barterPct / 100);
     const totalConstruction = p.constructionCostPerM2 * p.sellableAreaM2;
-    const totalCost = p.landCost + totalConstruction;
-    const grossSales = p.salePricePerM2 * p.sellableAreaM2;
+    const upfrontLandCash = isBarter
+      ? Math.max(0, p.landBarterUpfrontCost || 0)
+      : Math.max(0, p.landCost);
+    const totalCost = upfrontLandCash + totalConstruction;
+    const grossSales = p.salePricePerM2 * developerSellableM2;
     const presaleTotal = grossSales * (p.presalePercent / 100);
     const finalSalesTotal = grossSales - presaleTotal;
     const weights = buildDisbursementWeights(months, p.disbursementCurve);
@@ -572,20 +587,23 @@ export function generateCashflowPeriods(
           )
         : null;
 
-    const equityLand = p.landCost * (1 - finRatio);
+    const equityUpfront = upfrontLandCash * (1 - finRatio);
 
     periods.push({
       id: `${idPrefix}-m0`,
       periodIndex: 0,
       label: formatPeriodLabel(startDate, 0),
       plannedInflow: 0,
-      plannedOutflow: roundForCurrency(equityLand, currency),
+      plannedOutflow: roundForCurrency(equityUpfront, currency),
       actualInflow: null,
       actualOutflow: null,
       isCapex: true,
       status: "open",
-      notes:
-        debtAmount > 0
+      notes: isBarter
+        ? debtAmount > 0
+          ? `Canje por m² (${barterPct.toFixed(1)}% cedido) · gastos iniciales/permisos (${Math.round((1 - finRatio) * 100)}% equity)`
+          : `Canje por m² (${barterPct.toFixed(1)}% cedido al terrenista) · proyecto ejecutivo y permisos`
+        : debtAmount > 0
           ? `Aporte propio de terreno (${Math.round((1 - finRatio) * 100)}% equity · ${Math.round(finRatio * 100)}% financiado)`
           : "Adquisición de terreno, proyecto ejecutivo y permisos",
     });
@@ -630,9 +648,13 @@ export function generateCashflowPeriods(
         status: "open",
         notes:
           m === months && debtPayoffAtDelivery > 0
-            ? "Entrega final, cobro saldo y cancelación de crédito de obra"
+            ? isBarter
+              ? "Entrega final (incl. m² de canje), cobro saldo y cancelación de crédito"
+              : "Entrega final, cobro saldo y cancelación de crédito de obra"
             : m > months - deliveryMonths
-              ? "Entrega de unidades y cobro saldo final"
+              ? isBarter
+                ? "Entrega de unidades (incl. m² de canje) y cobro saldo final"
+                : "Entrega de unidades y cobro saldo final"
               : m >= presaleStart && m <= presaleEnd
                 ? debtAmount > 0
                   ? "Avance de obra (aporte propio), servicio de deuda y preventas"
@@ -645,7 +667,7 @@ export function generateCashflowPeriods(
 
     // Peak equity required = deepest cumulative cash deficit across land + construction net of presales & debt
     let runningCum = 0;
-    let peakDeficit = equityLand;
+    let peakDeficit = equityUpfront;
     for (const per of periods) {
       runningCum += per.plannedInflow - per.plannedOutflow;
       if (-runningCum > peakDeficit) {

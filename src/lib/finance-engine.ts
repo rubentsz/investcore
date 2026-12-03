@@ -816,7 +816,9 @@ export function evaluateProject(project: InvestmentProject): ProjectEvaluation {
       ? Math.min(0.95, Math.max(0, project.debtAmount / devPropertyVal))
       : 0;
     const devLandCost = isRealEstateDev
-      ? Number(project.templateParams.landCost ?? 0)
+      ? project.templateParams.landPaymentMode === "barter_m2"
+        ? Number(project.templateParams.landBarterUpfrontCost ?? 0)
+        : Number(project.templateParams.landCost ?? 0)
       : 0;
     const devLandDebt = devLandCost * devFinRatio;
     const devConstructionDebtTotal = Math.max(0, project.debtAmount - devLandDebt);

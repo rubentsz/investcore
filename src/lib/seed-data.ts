@@ -20,7 +20,10 @@ export function buildSeedProjects(): InvestmentProject[] {
     discountRateAnnual: 14.5,
     inflationRateAnnual: 4.2,
     params: {
+      landPaymentMode: "cash",
       landCost: 1_450_000_000,
+      landBarterPercent: 20,
+      landBarterUpfrontCost: 180_000_000,
       constructionCostPerM2: 5_350_000,
       sellableAreaM2: 1_120,
       salePricePerM2: 9_850_000,
