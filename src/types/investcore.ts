@@ -213,6 +213,12 @@ export interface PeriodEvaluation {
   actualInflow: number | null;
   actualOutflow: number | null;
   actualNet: number | null;
+  /** Outflow covered directly by the bank loan at M0 (land/asset purchase) or from loan escrow in M1..N (construction/reno). */
+  loanFundedOutflow: number;
+  /** 100% real planned project outflow (= plannedOutflow + loanFundedOutflow). */
+  totalPlannedOutflow: number;
+  /** 100% real actual project outflow (= actualOutflow + loanFundedOutflow when executed, else null). */
+  totalActualOutflow: number | null;
   effectiveForecastNet: number;
   estimatedTax: number;
   plannedCumulative: number;
@@ -252,9 +258,11 @@ export interface ProjectEvaluation {
   // Total flows
   baselineTotalInflow: number;
   baselineTotalOutflow: number;
+  baselineTotalProjectOutflow: number;
   baselineTotalNet: number;
   forecastTotalInflow: number;
   forecastTotalOutflow: number;
+  forecastTotalProjectOutflow: number;
   forecastTotalNet: number;
 
   // Discounted metrics (VAN / NPV)

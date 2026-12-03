@@ -379,14 +379,18 @@ export function exportProjectComparisonCsv(
     return `"${clean}"`;
   };
 
+  const hasDebt = Boolean(project.debtAmount && project.debtAmount > 0);
+
   const headers = [
     "Periodo",
     `Ingresos Plan (${targetCurrency})`,
     `Ingresos Reales (${targetCurrency})`,
     `Egresos Plan (${targetCurrency})`,
     `Egresos Reales (${targetCurrency})`,
+    ...(hasDebt ? [`Prestamo / Escrow (${targetCurrency})`] : []),
     `Flujo Neto Plan (${targetCurrency})`,
     `Flujo Neto Real (${targetCurrency})`,
+    ...(hasDebt ? [`Caja Disponible (${targetCurrency})`] : []),
     `Desviacion (${targetCurrency})`,
     "Desviacion (%)",
     `Acumulado Plan (${targetCurrency})`,
@@ -399,10 +403,14 @@ export function exportProjectComparisonCsv(
     escapeCsv(p.label),
     conv(p.plannedInflow),
     conv(p.actualInflow),
-    conv(p.plannedOutflow),
-    conv(p.actualOutflow),
+    conv(p.totalPlannedOutflow),
+    conv(p.totalActualOutflow),
+    ...(hasDebt
+      ? [conv(p.periodIndex === 0 ? p.loanDisbursement : p.escrowCapexUsed)]
+      : []),
     conv(p.plannedNet),
     conv(p.actualNet),
+    ...(hasDebt ? [conv(p.availableCashBalance)] : []),
     conv(p.varianceAmount),
     p.variancePct !== null ? `${p.variancePct.toFixed(2)}%` : "",
     conv(p.plannedCumulative),

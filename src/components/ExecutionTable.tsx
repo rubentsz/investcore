@@ -169,7 +169,15 @@ export function ExecutionTable({
 
   const conv = (amount: number) =>
     convertAmount(amount, project.currency, displayCurrency, exchangeRates);
+  const roundNative = (val: number) =>
+    project.currency === "PYG"
+      ? Math.round(val)
+      : Math.round(val * 100) / 100;
   const hasDebt = Boolean(project.debtAmount && project.debtAmount > 0);
+  const totalLoanDisbursement = evaluation.periods.reduce(
+    (sum, p) => sum + p.loanDisbursement,
+    0
+  );
   const finalAvailableCash =
     evaluation.periods.length > 0
       ? evaluation.periods[evaluation.periods.length - 1].availableCashBalance
@@ -200,6 +208,11 @@ export function ExecutionTable({
           <p className="text-xs text-zinc-500">
             Edita cualquier celda real o cierra un período para recalcular VAN,
             TIR y Payback al instante.
+            {hasDebt && (
+              <span className="ml-1.5 inline-flex items-center rounded bg-sky-50 px-1.5 py-0.5 text-[11px] font-medium text-[#0284C7]">
+                Egresos = 100% gasto real del proyecto (banco + aporte propio)
+              </span>
+            )}
             {evaluation.isAfterTax && (
               <span className="ml-1.5 inline-flex items-center rounded bg-zinc-100 px-1.5 py-0.5 text-[11px] font-medium text-zinc-700">
                 Flujo Neto después de impuestos ({project.taxRateReference}%)
@@ -312,6 +325,14 @@ export function ExecutionTable({
               <th className="px-3 py-2.5 text-right whitespace-nowrap">
                 Egresos Reales
               </th>
+              {hasDebt && (
+                <th
+                  className="px-3 py-2.5 text-right whitespace-nowrap text-indigo-600"
+                  title="Desembolso del préstamo en Mes 0 y porción de obra/CAPEX cubierta desde caja del préstamo en Mes 1..N"
+                >
+                  Préstamo / Escrow
+                </th>
+              )}
               <th className="px-3 py-2.5 text-right whitespace-nowrap">
                 Flujo Neto Plan.
               </th>
@@ -415,44 +436,96 @@ export function ExecutionTable({
                     />
                   </td>
 
-                  {/* Planned Outflow */}
+                  {/* Planned Outflow (100% real project spending) */}
                   <td className="px-3 py-2 text-right tabular-nums text-zinc-600 whitespace-nowrap">
                     {editPlanMode ? (
                       <InlineMoneyCell
-                        value={rawPeriod?.plannedOutflow ?? 0}
-                        placeholderValue={row.plannedOutflow}
+                        value={row.totalPlannedOutflow}
+                        placeholderValue={row.totalPlannedOutflow}
                         projectCurrency={project.currency}
                         displayCurrency={displayCurrency}
                         exchangeRates={exchangeRates}
                         allowNull={false}
                         ariaLabel={`Egresos planificados ${row.label}`}
-                        onCommit={(nativeVal) =>
+                        onCommit={(nativeTotal) =>
                           onUpdatePeriod(row.periodId, {
-                            plannedOutflow: nativeVal ?? 0,
+                            plannedOutflow: roundNative(
+                              (nativeTotal ?? 0) - row.loanFundedOutflow
+                            ),
                           })
                         }
                       />
                     ) : (
-                      formatCurrency(conv(row.plannedOutflow), displayCurrency)
+                      formatCurrency(
+                        conv(row.totalPlannedOutflow),
+                        displayCurrency
+                      )
                     )}
                   </td>
 
-                  {/* Actual Outflow (Inline Editable) */}
+                  {/* Actual Outflow (Inline Editable — 100% real project spending; variances hit investor 100%) */}
                   <td className="px-3 py-2 text-right whitespace-nowrap">
                     <InlineMoneyCell
-                      value={rawPeriod?.actualOutflow ?? null}
-                      placeholderValue={row.plannedOutflow}
+                      value={row.totalActualOutflow}
+                      placeholderValue={row.totalPlannedOutflow}
                       projectCurrency={project.currency}
                       displayCurrency={displayCurrency}
                       exchangeRates={exchangeRates}
                       ariaLabel={`Egresos reales ${row.label}`}
-                      onCommit={(nativeVal) =>
+                      onCommit={(nativeTotal) =>
                         onUpdatePeriod(row.periodId, {
-                          actualOutflow: nativeVal,
+                          actualOutflow:
+                            nativeTotal !== null
+                              ? roundNative(
+                                  nativeTotal - row.loanFundedOutflow
+                                )
+                              : null,
                         })
                       }
                     />
                   </td>
+
+                  {/* Loan Disbursement / Escrow CAPEX Funding (when debt is present) */}
+                  {hasDebt && (
+                    <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">
+                      {row.periodIndex === 0 && row.loanDisbursement > 0.01 ? (
+                        <div
+                          className="inline-flex flex-col items-end"
+                          title={`Desembolso total del préstamo: ${formatCurrency(conv(row.loanDisbursement), displayCurrency)}. Aplica ${formatCurrency(conv(row.loanFundedOutflow), displayCurrency)} en Mes 0 y deja ${formatCurrency(conv(row.remainingLoanEscrow), displayCurrency)} en caja para desembolsos futuros.`}
+                        >
+                          <span className="font-medium text-[#0284C7]">
+                            {formatCurrency(
+                              conv(row.loanDisbursement),
+                              displayCurrency,
+                              { signed: true }
+                            )}
+                          </span>
+                          <span className="text-[10px] font-normal text-zinc-400">
+                            {row.remainingLoanEscrow > 0.01
+                              ? `Usa ${formatCurrency(conv(row.loanFundedOutflow), displayCurrency, { compact: true })} · Caja ${formatCurrency(conv(row.remainingLoanEscrow), displayCurrency, { compact: true })}`
+                              : "Cubre inversión M0"}
+                          </span>
+                        </div>
+                      ) : row.escrowCapexUsed > 0.01 ? (
+                        <div
+                          className="inline-flex flex-col items-end"
+                          title="CAPEX cubierto con el saldo reservado del préstamo (sin salida adicional de capital propio)"
+                        >
+                          <span className="font-medium text-indigo-600">
+                            {formatCurrency(
+                              conv(row.escrowCapexUsed),
+                              displayCurrency
+                            )}
+                          </span>
+                          <span className="text-[10px] font-normal text-zinc-400">
+                            Desde caja préstamo
+                          </span>
+                        </div>
+                      ) : (
+                        <span className="text-zinc-300">—</span>
+                      )}
+                    </td>
+                  )}
 
                   {/* Planned Net */}
                   <td
@@ -629,16 +702,28 @@ export function ExecutionTable({
               </td>
               <td className="px-3 py-3 text-right tabular-nums whitespace-nowrap">
                 {formatCurrency(
-                  conv(evaluation.baselineTotalOutflow),
+                  conv(evaluation.baselineTotalProjectOutflow),
                   displayCurrency
                 )}
               </td>
               <td className="px-3 py-3 text-right tabular-nums whitespace-nowrap text-[#2563EB]">
                 {formatCurrency(
-                  conv(evaluation.forecastTotalOutflow),
+                  conv(evaluation.forecastTotalProjectOutflow),
                   displayCurrency
                 )}
               </td>
+              {hasDebt && (
+                <td
+                  className="px-3 py-3 text-right tabular-nums whitespace-nowrap text-[#0284C7]"
+                  title="Total del préstamo desembolsado para cubrir inversión inicial y/o obra"
+                >
+                  {formatCurrency(
+                    conv(totalLoanDisbursement),
+                    displayCurrency,
+                    { signed: true }
+                  )}
+                </td>
+              )}
               <td className="px-3 py-3 text-right tabular-nums whitespace-nowrap">
                 {formatCurrency(
                   conv(evaluation.baselineTotalNet),
