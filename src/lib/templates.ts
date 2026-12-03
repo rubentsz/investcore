@@ -1112,3 +1112,130 @@ export function createProjectFromTemplate(input: {
     updatedAt: now,
   };
 }
+
+/**
+ * Reprojects plannedInflow and plannedOutflow for open operating periods
+ * (periodIndex > 0 && status === "open") when key assumptions are edited
+ * (e.g. monthlyGrowthPercent, initialMonthlyRevenue, fixedMonthlyCosts,
+ * commercialVariableCostPercent, enableYear1Ramp, or debt parameters).
+ * Preserves Month 0, all closed periods, and all recorded actuals untouched.
+ */
+export function reprojectOpenPeriodsForEdit(
+  project: InvestmentProject,
+  updates: {
+    initialMonthlyRevenue?: number;
+    monthlyGrowthPercent: number;
+    enableYear1Ramp?: number;
+    fixedMonthlyCosts: number;
+    commercialVariableCostPercent: number;
+    debtAmount: number;
+    loanRateAnnual: number;
+    loanTermMonths: number;
+    loanGraceMonths: number;
+  }
+): {
+  periods: CashflowPeriod[];
+  variableMarginRatio: number | undefined;
+  monthlyDebtService: number;
+} {
+  const months = Math.max(1, project.periods.length - 1);
+  const debtSchedule =
+    updates.debtAmount > 0
+      ? calculateDebtAmortization(
+          updates.debtAmount,
+          updates.loanRateAnnual,
+          Math.max(1, Math.round(updates.loanTermMonths)),
+          months,
+          Math.max(0, Math.round(updates.loanGraceMonths))
+        )
+      : null;
+  const monthlyDebtService = debtSchedule?.monthlyPayment ?? 0;
+
+  if (project.templateType === "operating_business") {
+    const mixItems =
+      project.productMix && project.productMix.length > 0
+        ? project.productMix
+        : getDefaultProductMix();
+    const mixSummary = calculateProductMixSummary(mixItems);
+    const cogsRatio = mixSummary.weightedVariableCostPercent / 100;
+    const commVarPct = Math.max(
+      0,
+      Math.min(80, updates.commercialVariableCostPercent)
+    );
+    const commVarRatio = commVarPct / 100;
+    const netContribRatio = Math.max(
+      0.01,
+      mixSummary.weightedMarginRatio - commVarRatio
+    );
+
+    const baseRevenue =
+      updates.initialMonthlyRevenue !== undefined &&
+      updates.initialMonthlyRevenue >= 0
+        ? updates.initialMonthlyRevenue
+        : Number(
+            project.templateParams.initialMonthlyRevenue ??
+              project.periods[1]?.plannedInflow ??
+              0
+          );
+    const rampEnabled =
+      updates.enableYear1Ramp !== undefined
+        ? updates.enableYear1Ramp === 1
+        : Number(project.templateParams.enableYear1Ramp ?? 0) === 1;
+
+    const periods = project.periods.map((period) => {
+      if (period.periodIndex === 0 || period.status === "closed") {
+        return period;
+      }
+      const m = period.periodIndex;
+      const rampFactor =
+        rampEnabled && m <= 12 ? YEAR1_RAMP_WEIGHTS[m - 1] : 1.0;
+      const growthFactor = Math.pow(1 + updates.monthlyGrowthPercent / 100, m - 1);
+      const revenue = baseRevenue * growthFactor * rampFactor;
+      const periodDebt = debtSchedule?.rows[m - 1]?.payment ?? 0;
+      const outflow =
+        revenue * (cogsRatio + commVarRatio) +
+        updates.fixedMonthlyCosts +
+        periodDebt;
+
+      return {
+        ...period,
+        plannedInflow: roundForCurrency(revenue, project.currency),
+        plannedOutflow: roundForCurrency(outflow, project.currency),
+        notes:
+          rampFactor < 1
+            ? `Rampa Año 1 (${Math.round(rampFactor * 100)}%) · crec. ${updates.monthlyGrowthPercent.toFixed(1)}%/m · margen bruto ${mixSummary.weightedGrossMarginPercent.toFixed(1)}%`
+            : `Operación Mes ${m} (crec. ${updates.monthlyGrowthPercent.toFixed(1)}%/m · margen bruto ${mixSummary.weightedGrossMarginPercent.toFixed(1)}%)`,
+      };
+    });
+
+    return {
+      periods,
+      variableMarginRatio: netContribRatio,
+      monthlyDebtService: roundForCurrency(monthlyDebtService, project.currency),
+    };
+  }
+
+  // Generic reprojection for other templates when monthlyGrowthPercent is edited
+  const prevGrowth = Number(project.templateParams.monthlyGrowthPercent ?? 0);
+  const periods = project.periods.map((period) => {
+    if (period.periodIndex === 0 || period.status === "closed") {
+      return period;
+    }
+    const m = period.periodIndex;
+    const prevFactor = Math.pow(1 + prevGrowth / 100, m - 1);
+    const nextFactor = Math.pow(1 + updates.monthlyGrowthPercent / 100, m - 1);
+    const scale = prevFactor > 0 ? nextFactor / prevFactor : 1;
+    const nextInflow = period.plannedInflow * scale;
+
+    return {
+      ...period,
+      plannedInflow: roundForCurrency(nextInflow, project.currency),
+    };
+  });
+
+  return {
+    periods,
+    variableMarginRatio: project.variableMarginRatio,
+    monthlyDebtService: roundForCurrency(monthlyDebtService, project.currency),
+  };
+}

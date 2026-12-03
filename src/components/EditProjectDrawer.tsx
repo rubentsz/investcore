@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { Save, X } from "lucide-react";
 import type { InvestmentProject } from "@/types/investcore";
+import { reprojectOpenPeriodsForEdit } from "@/lib/templates";
 import { NumericInput } from "./NumericInput";
 import { FinanceTerm } from "./FinanceTerm";
 
@@ -19,6 +20,16 @@ export function EditProjectDrawer({
   onClose,
   onSave,
 }: EditProjectDrawerProps) {
+  const isOperatingBusiness = project.templateType === "operating_business";
+  const initialGrowth = Number(project.templateParams.monthlyGrowthPercent ?? 0);
+  const initialBaseRevenue = Number(
+    project.templateParams.initialMonthlyRevenue ??
+      project.periods[1]?.plannedInflow ??
+      0
+  );
+  const initialRamp =
+    Number(project.templateParams.enableYear1Ramp ?? 0) === 1;
+
   const [name, setName] = useState(project.name);
   const [description, setDescription] = useState(project.description);
   const [discountRateAnnual, setDiscountRateAnnual] = useState(
@@ -36,6 +47,11 @@ export function EditProjectDrawer({
   const [applyIncomeTax, setApplyIncomeTax] = useState(
     Boolean(project.applyIncomeTax)
   );
+  const [initialMonthlyRevenue, setInitialMonthlyRevenue] =
+    useState(initialBaseRevenue);
+  const [monthlyGrowthPercent, setMonthlyGrowthPercent] =
+    useState(initialGrowth);
+  const [enableYear1Ramp, setEnableYear1Ramp] = useState(initialRamp);
   const [fixedMonthlyCosts, setFixedMonthlyCosts] = useState(
     project.fixedMonthlyCosts ?? 0
   );
@@ -51,6 +67,11 @@ export function EditProjectDrawer({
   const [loanGraceMonths, setLoanGraceMonths] = useState(
     project.loanGraceMonths ?? Number(project.templateParams.loanGraceMonths ?? 0)
   );
+  const [reprojectOpenPeriods, setReprojectOpenPeriods] = useState(true);
+
+  const openOperatingPeriodsCount = project.periods.filter(
+    (p) => p.periodIndex > 0 && p.status === "open"
+  ).length;
 
   useEffect(() => {
     if (!open) return;
@@ -63,6 +84,33 @@ export function EditProjectDrawer({
 
   if (!open) return null;
 
+  const cashflowInputsChanged =
+    Math.abs(monthlyGrowthPercent - initialGrowth) > 1e-6 ||
+    (isOperatingBusiness &&
+      (Math.abs(initialMonthlyRevenue - initialBaseRevenue) > 1e-4 ||
+        enableYear1Ramp !== initialRamp)) ||
+    Math.abs(fixedMonthlyCosts - (project.fixedMonthlyCosts ?? 0)) > 1e-4 ||
+    Math.abs(
+      commercialVariableCostPercent -
+        (project.commercialVariableCostPercent ?? 0)
+    ) > 1e-6 ||
+    Math.abs(debtAmount - (project.debtAmount ?? 0)) > 1e-4 ||
+    Math.abs(
+      loanRateAnnual -
+        (project.loanRateAnnual ??
+          Number(project.templateParams.annualLoanRate ?? 7.5))
+    ) > 1e-6 ||
+    Math.round(loanTermMonths) !==
+      Math.round(
+        project.loanTermMonths ??
+          Number(project.templateParams.loanTermMonths ?? 180)
+      ) ||
+    Math.round(loanGraceMonths) !==
+      Math.round(
+        project.loanGraceMonths ??
+          Number(project.templateParams.loanGraceMonths ?? 0)
+      );
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const cleanedName = name.trim() || project.name;
@@ -74,6 +122,36 @@ export function EditProjectDrawer({
       0,
       Math.min(80, commercialVariableCostPercent)
     );
+    const safeFixed = Math.max(0, fixedMonthlyCosts);
+    const safeGrowth = Math.max(-50, Math.min(100, monthlyGrowthPercent));
+    const safeDebt = Math.max(0, debtAmount);
+    const safeTerm = Math.max(1, Math.round(loanTermMonths));
+
+    const shouldReproject =
+      reprojectOpenPeriods &&
+      cashflowInputsChanged &&
+      openOperatingPeriodsCount > 0;
+
+    const reprojected = shouldReproject
+      ? reprojectOpenPeriodsForEdit(project, {
+          initialMonthlyRevenue: isOperatingBusiness
+            ? Math.max(0, initialMonthlyRevenue)
+            : undefined,
+          monthlyGrowthPercent: safeGrowth,
+          enableYear1Ramp: isOperatingBusiness
+            ? enableYear1Ramp
+              ? 1
+              : 0
+            : undefined,
+          fixedMonthlyCosts: safeFixed,
+          commercialVariableCostPercent: safeCommercialVar,
+          debtAmount: safeDebt,
+          loanRateAnnual,
+          loanTermMonths: safeTerm,
+          loanGraceMonths: safeGrace,
+        })
+      : null;
+
     const updated: InvestmentProject = {
       ...project,
       name: cleanedName,
@@ -83,27 +161,34 @@ export function EditProjectDrawer({
       benchmarkRateAnnual,
       taxRateReference,
       applyIncomeTax,
-      fixedMonthlyCosts:
-        fixedMonthlyCosts > 0 ? fixedMonthlyCosts : project.fixedMonthlyCosts,
+      fixedMonthlyCosts: safeFixed > 0 ? safeFixed : project.fixedMonthlyCosts,
       commercialVariableCostPercent: safeCommercialVar,
-      debtAmount: debtAmount > 0 ? debtAmount : 0,
-      loanRateAnnual: debtAmount > 0 ? loanRateAnnual : project.loanRateAnnual,
-      loanTermMonths:
-        debtAmount > 0
-          ? Math.max(1, Math.round(loanTermMonths))
-          : project.loanTermMonths,
-      loanGraceMonths: debtAmount > 0 ? safeGrace : 0,
+      variableMarginRatio:
+        reprojected?.variableMarginRatio ?? project.variableMarginRatio,
+      debtAmount: safeDebt,
+      loanRateAnnual: safeDebt > 0 ? loanRateAnnual : project.loanRateAnnual,
+      loanTermMonths: safeDebt > 0 ? safeTerm : project.loanTermMonths,
+      loanGraceMonths: safeDebt > 0 ? safeGrace : 0,
       templateParams: {
         ...project.templateParams,
+        ...(isOperatingBusiness
+          ? {
+              initialMonthlyRevenue: Math.max(0, initialMonthlyRevenue),
+              enableYear1Ramp: enableYear1Ramp ? 1 : 0,
+            }
+          : {}),
+        monthlyGrowthPercent: safeGrowth,
         fixedMonthlyOpex:
-          fixedMonthlyCosts > 0
-            ? fixedMonthlyCosts
-            : project.templateParams.fixedMonthlyOpex,
+          safeFixed > 0 ? safeFixed : project.templateParams.fixedMonthlyOpex,
         commercialVariableCostPercent: safeCommercialVar,
         annualLoanRate: loanRateAnnual,
-        loanTermMonths: Math.max(1, Math.round(loanTermMonths)),
+        loanTermMonths: safeTerm,
         loanGraceMonths: safeGrace,
+        ...(reprojected
+          ? { monthlyDebtService: reprojected.monthlyDebtService }
+          : {}),
       },
+      periods: reprojected ? reprojected.periods : project.periods,
       updatedAt: new Date().toISOString(),
     };
     onSave(updated);
@@ -132,8 +217,8 @@ export function EditProjectDrawer({
               Editar Supuestos del Proyecto
             </h2>
             <p className="text-[11px] text-zinc-500">
-              Recalcula VAN, TIR, TIRM, DSCR, Equilibrio y Benchmark en vivo sin
-              perder tu ejecución real.
+              Recalcula VAN, TIR, TIRM, DSCR, Equilibrio y Proyección en vivo sin
+              perder tus meses cerrados ni datos reales.
             </p>
           </div>
           <button
@@ -181,6 +266,66 @@ export function EditProjectDrawer({
                   className="w-full rounded-md border border-[#E5E7EB] bg-white px-3 py-2 text-xs text-zinc-800 focus:border-[#2563EB] focus:outline-none"
                 />
               </label>
+            </div>
+
+            {/* Ventas y Crecimiento */}
+            <div className="space-y-3 border-t border-[#E5E7EB] pt-4">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                Ingresos y Crecimiento Proyectado
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {isOperatingBusiness && (
+                  <label className="block space-y-1">
+                    <span className="text-xs font-medium text-zinc-700">
+                      Ingresos Mensuales Régimen ({project.currency})
+                    </span>
+                    <NumericInput
+                      value={initialMonthlyRevenue}
+                      currency={project.currency}
+                      min={0}
+                      onChange={setInitialMonthlyRevenue}
+                      ariaLabel="Ingresos mensuales en régimen"
+                      className="w-full rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-xs text-zinc-900 focus:border-[#2563EB] focus:outline-none"
+                    />
+                  </label>
+                )}
+
+                <label
+                  className={`block space-y-1 ${
+                    isOperatingBusiness ? "" : "sm:col-span-2"
+                  }`}
+                >
+                  <span className="text-xs font-medium text-zinc-700">
+                    Crecimiento Mensual Proyectado (% / mes)
+                  </span>
+                  <NumericInput
+                    value={monthlyGrowthPercent}
+                    decimals={2}
+                    min={-50}
+                    max={100}
+                    onChange={setMonthlyGrowthPercent}
+                    ariaLabel="Crecimiento mensual proyectado"
+                    className="w-full rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-xs text-zinc-900 focus:border-[#2563EB] focus:outline-none"
+                  />
+                  <span className="block text-[10px] text-zinc-400">
+                    Se aplica compuesto sobre los meses abiertos al guardar.
+                  </span>
+                </label>
+              </div>
+
+              {isOperatingBusiness && (
+                <label className="flex items-center justify-between rounded-md border border-[#E5E7EB] bg-[#FAFAFA] px-3 py-2 text-xs">
+                  <span className="font-medium text-zinc-700">
+                    Rampa Comercial Año 1 (55% → 100% meses 1–12)
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={enableYear1Ramp}
+                    onChange={(e) => setEnableYear1Ramp(e.target.checked)}
+                    className="h-4 w-4 rounded border-zinc-300 text-[#2563EB] focus:ring-[#2563EB]"
+                  />
+                </label>
+              )}
             </div>
 
             {/* Tasas e Impuestos */}
@@ -366,6 +511,28 @@ export function EditProjectDrawer({
                   />
                 </label>
               </div>
+
+              {openOperatingPeriodsCount > 0 && (
+                <label className="flex items-start justify-between gap-3 rounded-md border border-blue-200/80 bg-blue-50/40 px-3 py-2.5 text-xs">
+                  <div>
+                    <span className="font-medium text-zinc-900 block">
+                      Reproyectar {openOperatingPeriodsCount} meses abiertos al
+                      guardar
+                    </span>
+                    <span className="text-[10px] text-zinc-500">
+                      Actualiza ingresos y egresos planificados con el nuevo
+                      crecimiento y costos, manteniendo intactos los meses
+                      cerrados y reales.
+                    </span>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={reprojectOpenPeriods}
+                    onChange={(e) => setReprojectOpenPeriods(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 shrink-0 rounded border-zinc-300 text-[#2563EB] focus:ring-[#2563EB]"
+                  />
+                </label>
+              )}
             </div>
           </div>
 
