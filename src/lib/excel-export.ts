@@ -194,6 +194,7 @@ export function exportProjectExcelWorkbook(
     "Desviación (%)",
     `Acumulado Plan (${targetCurrency})`,
     `Acumulado Proyectado (${targetCurrency})`,
+    `Caja Disponible (${targetCurrency})`,
     "Notas",
   ];
   const flowRows = evaluation.periods.map((p) => [
@@ -211,6 +212,7 @@ export function exportProjectExcelWorkbook(
     p.variancePct !== null ? `${p.variancePct.toFixed(2)}%` : "",
     round(p.plannedCumulative),
     round(p.forecastCumulative),
+    round(p.availableCashBalance),
     p.notes,
   ]);
   const wsFlows = XLSX.utils.aoa_to_sheet([flowHeaders, ...flowRows]);
@@ -227,6 +229,7 @@ export function exportProjectExcelWorkbook(
     { wch: 18 },
     { wch: 16 },
     { wch: 14 },
+    { wch: 20 },
     { wch: 20 },
     { wch: 20 },
     { wch: 36 },
@@ -269,6 +272,14 @@ export function exportProjectExcelWorkbook(
     ["(-) Intereses Deuda", ...projCols.map((c) => round(-c.debtInterest))],
     ["(-) Impuesto a la Renta", ...projCols.map((c) => round(-c.incomeTax))],
     ["Utilidad Neta Estimada", ...projCols.map((c) => round(c.netIncome))],
+    ...(proj.hasDebt
+      ? [
+          [
+            "(+) Desembolso de Préstamo",
+            ...projCols.map((c) => round(c.loanDisbursement)),
+          ],
+        ]
+      : []),
     ["(-) Inversión / CAPEX", ...projCols.map((c) => round(-c.capex))],
     [
       "(-) Amortización Capital",
@@ -283,9 +294,17 @@ export function exportProjectExcelWorkbook(
       ...projCols.map((c) => round(c.freeCashFlowEquity)),
     ],
     [
-      "Flujo de Caja Acumulado",
+      "Flujo de Caja Acumulado (Socio)",
       ...projCols.map((c) => round(c.cumulativeCashFlow)),
     ],
+    ...(proj.hasDebt
+      ? [
+          [
+            "Efectivo Disponible en Caja",
+            ...projCols.map((c) => round(c.availableCashBalance)),
+          ],
+        ]
+      : []),
   ];
   if (proj.hasDebt) {
     projMatrix.push([

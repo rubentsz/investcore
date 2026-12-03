@@ -206,6 +206,19 @@ export function DetailedProjectionTable({
     },
 
     // B. Flujo de Caja (Cash Flow)
+    ...(projection.hasDebt
+      ? [
+          {
+            id: "loanDisbursement",
+            label: "(+) Desembolso de Préstamo (Ingresa a Caja)",
+            csvLabel: "(+) Desembolso de Préstamo (Ingresa a Caja)",
+            section: "cashflow" as const,
+            kind: "currency" as const,
+            signed: true,
+            getValue: (r: FinancialStatementPeriodRow) => r.loanDisbursement,
+          },
+        ]
+      : []),
     {
       id: "capex",
       label: (
@@ -263,14 +276,28 @@ export function DetailedProjectionTable({
     },
     {
       id: "cumulative",
-      label: "Flujo de Caja Acumulado",
-      csvLabel: "Flujo de Caja Acumulado",
+      label: "Flujo de Caja Acumulado (Socio)",
+      csvLabel: "Flujo de Caja Acumulado (Socio)",
       section: "cashflow",
       kind: "currency",
       isSubtotal: true,
       signed: true,
       getValue: (r) => r.cumulativeCashFlow,
     },
+    ...(projection.hasDebt
+      ? [
+          {
+            id: "availableCashBalance",
+            label: "Efectivo Disponible en Caja (Tesorería)",
+            csvLabel: "Efectivo Disponible en Caja (Tesorería)",
+            section: "cashflow" as const,
+            kind: "currency" as const,
+            isHighlight: true,
+            signed: true,
+            getValue: (r: FinancialStatementPeriodRow) => r.availableCashBalance,
+          },
+        ]
+      : []),
 
     // C. Cobertura Bancaria (when debt exists)
     ...(projection.hasDebt
@@ -314,6 +341,14 @@ export function DetailedProjectionTable({
       return raw >= 1.25
         ? "font-semibold text-[#10B981]"
         : "font-semibold text-[#EF4444]";
+    }
+    if (item.id === "availableCashBalance") {
+      return raw >= 0
+        ? "font-semibold text-[#0284C7]"
+        : "font-semibold text-[#EF4444]";
+    }
+    if (item.id === "loanDisbursement") {
+      return "font-medium text-[#0284C7]";
     }
     if (item.isHighlight) {
       return raw >= 0

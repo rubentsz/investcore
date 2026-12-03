@@ -67,6 +67,8 @@ export interface CashflowPeriod {
   isCapex: boolean;
   status: PeriodStatus;
   notes: string;
+  loanDisbursement?: number; // Desembolso del préstamo que ingresa a caja en este período (ej. Mes 0)
+  escrowCapexUsed?: number; // CAPEX/obra cubierto con efectivo disponible del préstamo en este período
 }
 
 export interface InvestmentProject {
@@ -216,6 +218,9 @@ export interface PeriodEvaluation {
   plannedCumulative: number;
   actualCumulative: number | null;
   forecastCumulative: number;
+  loanDisbursement: number;
+  escrowCapexUsed: number;
+  availableCashBalance: number;
   varianceAmount: number | null;
   variancePct: number | null;
   notes: string;
@@ -459,10 +464,12 @@ export interface FinancialStatementPeriodRow {
   incomeTax: number;
   netIncome: number;
   capex: number;
+  loanDisbursement: number;
   debtPrincipal: number;
   freeCashFlowProject: number; // Unlevered FCF (sin deuda)
   freeCashFlowEquity: number; // Levered FCFE (neto inversor)
   cumulativeCashFlow: number;
+  availableCashBalance: number; // Saldo de efectivo disponible en caja del proyecto
   dscr: number | null;
   hasActuals: boolean;
 }

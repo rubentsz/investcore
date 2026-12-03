@@ -169,6 +169,11 @@ export function ExecutionTable({
 
   const conv = (amount: number) =>
     convertAmount(amount, project.currency, displayCurrency, exchangeRates);
+  const hasDebt = Boolean(project.debtAmount && project.debtAmount > 0);
+  const finalAvailableCash =
+    evaluation.periods.length > 0
+      ? evaluation.periods[evaluation.periods.length - 1].availableCashBalance
+      : 0;
 
   const filteredPeriods = evaluation.periods.filter((p) => {
     if (statusFilter === "closed") return p.status === "closed";
@@ -313,6 +318,11 @@ export function ExecutionTable({
               <th className="px-3 py-2.5 text-right whitespace-nowrap">
                 Flujo Neto Real
               </th>
+              {hasDebt && (
+                <th className="px-3 py-2.5 text-right whitespace-nowrap text-[#0284C7]">
+                  Caja Disponible
+                </th>
+              )}
               <th className="px-3 py-2.5 text-right whitespace-nowrap">
                 Desviación ($ y %)
               </th>
@@ -478,6 +488,25 @@ export function ExecutionTable({
                     )}
                   </td>
 
+                  {/* Available Cash Balance (when debt is present) */}
+                  {hasDebt && (
+                    <td
+                      className={`px-3 py-2.5 text-right tabular-nums font-medium whitespace-nowrap ${
+                        row.availableCashBalance > 0.01
+                          ? "text-[#0284C7]"
+                          : row.availableCashBalance < -0.01
+                            ? "text-[#EF4444]"
+                            : "text-zinc-400"
+                      }`}
+                    >
+                      {formatCurrency(
+                        conv(row.availableCashBalance),
+                        displayCurrency,
+                        { signed: row.availableCashBalance < 0 }
+                      )}
+                    </td>
+                  )}
+
                   {/* Variance ($ and %) */}
                   <td className="px-3 py-2.5 text-right tabular-nums whitespace-nowrap">
                     {hasVariance && row.varianceAmount !== null ? (
@@ -624,6 +653,13 @@ export function ExecutionTable({
                   { signed: true }
                 )}
               </td>
+              {hasDebt && (
+                <td className="px-3 py-3 text-right tabular-nums whitespace-nowrap text-[#0284C7]">
+                  {formatCurrency(conv(finalAvailableCash), displayCurrency, {
+                    signed: finalAvailableCash < 0,
+                  })}
+                </td>
+              )}
               <td className="px-3 py-3 text-right tabular-nums whitespace-nowrap">
                 {(() => {
                   const totalDiff =

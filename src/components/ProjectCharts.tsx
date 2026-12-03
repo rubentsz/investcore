@@ -42,6 +42,7 @@ interface ChartPoint {
   plannedCumulative: number;
   forecastCumulative: number;
   actualCumulative: number | null;
+  availableCashBalance: number;
 }
 
 const emptySubscribe = () => () => {};
@@ -60,6 +61,7 @@ export function ProjectCharts({
   const [viewMode, setViewMode] = useState<"split" | "monthly" | "cumulative">(
     "split"
   );
+  const hasDebt = Boolean(project.debtAmount && project.debtAmount > 0);
 
   const data = useMemo<ChartPoint[]>(() => {
     const conv = (v: number) =>
@@ -74,6 +76,7 @@ export function ProjectCharts({
       forecastCumulative: conv(p.forecastCumulative),
       actualCumulative:
         p.actualCumulative !== null ? conv(p.actualCumulative) : null,
+      availableCashBalance: conv(p.availableCashBalance),
     }));
   }, [evaluation.periods, project.currency, displayCurrency, exchangeRates]);
 
@@ -103,7 +106,7 @@ export function ProjectCharts({
               label="Payback"
               showIcon={false}
             />{" "}
-            en {displayCurrency}.
+            {hasDebt ? "y Caja Disponible " : ""}en {displayCurrency}.
           </p>
         </div>
 
@@ -221,12 +224,14 @@ export function ProjectCharts({
           </div>
         )}
 
-        {/* Chart 2: Cumulative Curve & Payback Crossover */}
+        {/* Chart 2: Cumulative Curve & Payback Crossover + Available Cash */}
         {(viewMode === "split" || viewMode === "cumulative") && (
           <div className="bg-white p-4 sm:p-5">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-medium text-zinc-700">
-                Curva de Flujo Acumulado (Cruce de Payback en 0)
+                {hasDebt
+                  ? "Flujo Acumulado y Efectivo Disponible en Caja"
+                  : "Curva de Flujo Acumulado (Cruce de Payback en 0)"}
               </span>
               <span className="inline-flex flex-wrap items-center gap-2 text-[11px] tabular-nums text-zinc-500">
                 <span>
@@ -316,6 +321,17 @@ export function ProjectCharts({
                       dot={{ r: 2.5, fill: "#2563EB", strokeWidth: 0 }}
                       activeDot={{ r: 4.5 }}
                     />
+                    {hasDebt && (
+                      <Line
+                        type="monotone"
+                        dataKey="availableCashBalance"
+                        name="Caja Disponible (Préstamo + Flujos)"
+                        stroke="#0284C7"
+                        strokeWidth={2.25}
+                        dot={{ r: 2.5, fill: "#0284C7", strokeWidth: 0 }}
+                        activeDot={{ r: 4.5 }}
+                      />
+                    )}
                     <Line
                       type="monotone"
                       dataKey="actualCumulative"

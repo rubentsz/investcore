@@ -835,6 +835,21 @@ export default function NewProjectPage() {
               )}
 
               {(preview.draftProject.debtAmount ?? 0) > 0 &&
+                (ev.periods[0]?.availableCashBalance ?? 0) > 0 && (
+                  <div className="flex items-center justify-between bg-sky-50/50 px-3 py-2">
+                    <span className="font-medium text-[#0284C7]">
+                      Efectivo Disponible en Caja (Mes 0)
+                    </span>
+                    <span className="font-semibold tabular-nums text-[#0284C7]">
+                      {formatCurrency(
+                        ev.periods[0].availableCashBalance,
+                        currency
+                      )}
+                    </span>
+                  </div>
+                )}
+
+              {(preview.draftProject.debtAmount ?? 0) > 0 &&
                 ev.unleveredIRRAnnual !== null && (
                   <div className="flex items-center justify-between px-3 py-2">
                     <span className="text-zinc-500">
@@ -925,9 +940,15 @@ export default function NewProjectPage() {
                       <th className="px-2.5 py-1.5 text-right font-medium">
                         Flujo Neto
                       </th>
-                      <th className="px-2.5 py-1.5 text-right font-medium">
-                        Acumulado
-                      </th>
+                      {(preview.draftProject.debtAmount ?? 0) > 0 ? (
+                        <th className="px-2.5 py-1.5 text-right font-medium text-[#0284C7]">
+                          Caja Disp.
+                        </th>
+                      ) : (
+                        <th className="px-2.5 py-1.5 text-right font-medium">
+                          Acumulado
+                        </th>
+                      )}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E5E7EB]">
@@ -953,12 +974,33 @@ export default function NewProjectPage() {
                             signed: true,
                           })}
                         </td>
-                        <td className="px-2.5 py-1.5 text-right tabular-nums text-zinc-500">
-                          {formatCurrency(row.plannedCumulative, currency, {
-                            compact: true,
-                            signed: true,
-                          })}
-                        </td>
+                        {(preview.draftProject.debtAmount ?? 0) > 0 ? (
+                          <td
+                            className={`px-2.5 py-1.5 text-right tabular-nums font-medium ${
+                              row.availableCashBalance > 0.01
+                                ? "text-[#0284C7]"
+                                : row.availableCashBalance < -0.01
+                                  ? "text-[#EF4444]"
+                                  : "text-zinc-400"
+                            }`}
+                          >
+                            {formatCurrency(
+                              row.availableCashBalance,
+                              currency,
+                              {
+                                compact: true,
+                                signed: row.availableCashBalance < 0,
+                              }
+                            )}
+                          </td>
+                        ) : (
+                          <td className="px-2.5 py-1.5 text-right tabular-nums text-zinc-500">
+                            {formatCurrency(row.plannedCumulative, currency, {
+                              compact: true,
+                              signed: true,
+                            })}
+                          </td>
+                        )}
                       </tr>
                     ))}
                   </tbody>
@@ -1052,7 +1094,7 @@ function RealEstateDevFields({
     ? Math.max(0, params.landBarterUpfrontCost || 0)
     : Math.max(0, params.landCost);
   const totalCost = upfrontLandCash + totalConstruction;
-  const finPct = Math.min(90, Math.max(0, params.financedPercent || 0));
+  const finPct = Math.min(100, Math.max(0, params.financedPercent || 0));
   const financedAmount = totalCost * (finPct / 100);
   const equityCostShare = Math.max(0, totalCost - financedAmount);
 
@@ -1309,7 +1351,7 @@ function RealEstateDevFields({
             value={params.financedPercent}
             decimals={1}
             min={0}
-            max={90}
+            max={100}
             onChange={(v) => onChange("financedPercent", v)}
             suffix="%"
           />
@@ -1431,7 +1473,7 @@ function RentalPropertyFields({
         label={<FinanceTerm termKey="ltv" label="Financiamiento / Deuda (%)" />}
         value={params.financedPercent}
         decimals={2}
-        max={90}
+        max={100}
         onChange={(v) => onChange("financedPercent", v)}
         suffix="%"
       />
@@ -1571,7 +1613,7 @@ function ShortTermRentalFields({
         label={<FinanceTerm termKey="ltv" label="Financiamiento / Hipoteca (%)" />}
         value={params.financedPercent}
         decimals={2}
-        max={90}
+        max={100}
         onChange={(v) => onChange("financedPercent", v)}
         suffix="%"
       />
@@ -1709,7 +1751,7 @@ function FixAndFlipFields({
         label="Crédito Puente / Financiamiento (%)"
         value={params.bridgeLoanPercent}
         decimals={1}
-        max={90}
+        max={100}
         onChange={(v) => onChange("bridgeLoanPercent", v)}
         suffix="%"
       />
@@ -2021,10 +2063,10 @@ function OperatingBusinessFields({
         </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <FieldInput
-            label="% CAPEX Financiado con Deuda"
+            label="% Inversión Inicial Financiada con Deuda"
             value={params.financedCapexPercent}
             decimals={1}
-            max={90}
+            max={100}
             onChange={(v) => onChange("financedCapexPercent", v)}
             suffix="%"
           />

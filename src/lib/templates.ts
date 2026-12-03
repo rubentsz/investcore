@@ -568,7 +568,7 @@ export function generateCashflowPeriods(
     const finalSalesTotal = grossSales - presaleTotal;
     const weights = buildDisbursementWeights(months, p.disbursementCurve);
 
-    const finRatio = Math.min(90, Math.max(0, p.financedPercent || 0)) / 100;
+    const finRatio = Math.min(100, Math.max(0, p.financedPercent || 0)) / 100;
     const debtAmount = totalCost * finRatio;
     const loanTerm = Math.max(3, Math.round(p.loanTermMonths || months));
     const loanGrace = Math.max(
@@ -587,7 +587,10 @@ export function generateCashflowPeriods(
           )
         : null;
 
-    const equityUpfront = upfrontLandCash * (1 - finRatio);
+    // Full loan disbursement enters project cash at Month 0:
+    // covers upfront land/permits first, and any remainder stays as Available Cash (escrow) for construction draws.
+    const equityUpfront = Math.max(0, upfrontLandCash - debtAmount);
+    let escrowRemaining = Math.max(0, debtAmount - upfrontLandCash);
 
     periods.push({
       id: `${idPrefix}-m0`,
@@ -599,12 +602,16 @@ export function generateCashflowPeriods(
       actualOutflow: null,
       isCapex: true,
       status: "open",
+      loanDisbursement:
+        debtAmount > 0 ? roundForCurrency(debtAmount, currency) : undefined,
       notes: isBarter
         ? debtAmount > 0
-          ? `Canje por m² (${barterPct.toFixed(1)}% cedido) · gastos iniciales/permisos (${Math.round((1 - finRatio) * 100)}% equity)`
+          ? `Canje por m² (${barterPct.toFixed(1)}% cedido) · desembolso préstamo en caja (${Math.round(finRatio * 100)}% LTC)`
           : `Canje por m² (${barterPct.toFixed(1)}% cedido al terrenista) · proyecto ejecutivo y permisos`
         : debtAmount > 0
-          ? `Aporte propio de terreno (${Math.round((1 - finRatio) * 100)}% equity · ${Math.round(finRatio * 100)}% financiado)`
+          ? escrowRemaining > 0
+            ? `Desembolso préstamo (${Math.round(finRatio * 100)}% LTC): cubre terreno y deja saldo en caja para obra`
+            : `Aporte propio de terreno neto de préstamo (${Math.round(finRatio * 100)}% LTC)`
           : "Adquisición de terreno, proyecto ejecutivo y permisos",
     });
 
@@ -615,7 +622,9 @@ export function generateCashflowPeriods(
 
     for (let m = 1; m <= months; m++) {
       const constructionDraw = totalConstruction * weights[m - 1];
-      const equityConstructionDraw = constructionDraw * (1 - finRatio);
+      const escrowUsed = Math.min(escrowRemaining, constructionDraw);
+      escrowRemaining = Math.max(0, escrowRemaining - escrowUsed);
+      const equityConstructionDraw = Math.max(0, constructionDraw - escrowUsed);
       let inflow = 0;
 
       if (m >= presaleStart && m <= presaleEnd && presaleWindow > 0) {
@@ -646,6 +655,8 @@ export function generateCashflowPeriods(
         actualOutflow: null,
         isCapex: true,
         status: "open",
+        escrowCapexUsed:
+          escrowUsed > 0 ? roundForCurrency(escrowUsed, currency) : undefined,
         notes:
           m === months && debtPayoffAtDelivery > 0
             ? isBarter
@@ -656,12 +667,16 @@ export function generateCashflowPeriods(
                 ? "Entrega de unidades (incl. m² de canje) y cobro saldo final"
                 : "Entrega de unidades y cobro saldo final"
               : m >= presaleStart && m <= presaleEnd
-                ? debtAmount > 0
-                  ? "Avance de obra (aporte propio), servicio de deuda y preventas"
-                  : "Avance de obra y cuotas de preventa"
-                : debtAmount > 0
-                  ? "Inicio de obra (aporte propio) y servicio de deuda"
-                  : "Inicio de obra y fundaciones",
+                ? escrowUsed > 0
+                  ? "Obra cubierta con caja del préstamo, servicio de deuda y preventas"
+                  : debtAmount > 0
+                    ? "Avance de obra (aporte propio), servicio de deuda y preventas"
+                    : "Avance de obra y cuotas de preventa"
+                : escrowUsed > 0
+                  ? "Obra cubierta con caja del préstamo y servicio de deuda"
+                  : debtAmount > 0
+                    ? "Inicio de obra (aporte propio) y servicio de deuda"
+                    : "Inicio de obra y fundaciones",
       });
     }
 
@@ -699,7 +714,8 @@ export function generateCashflowPeriods(
       Math.min(loanTerm - 1, Math.round(p.loanGraceMonths || 0))
     );
     const totalPropertyCost = p.acquisitionPrice + p.closingAndRenovation;
-    const debtAmount = p.acquisitionPrice * (p.financedPercent / 100);
+    const finRatio = Math.min(100, Math.max(0, p.financedPercent || 0)) / 100;
+    const debtAmount = totalPropertyCost * finRatio;
     const equityInvested = Math.max(0, totalPropertyCost - debtAmount);
     const adjustOpex = p.adjustFixedCostsForInflation !== 0;
 
@@ -727,7 +743,12 @@ export function generateCashflowPeriods(
       actualOutflow: null,
       isCapex: true,
       status: "open",
-      notes: "Adquisición de propiedad, escritura y puesta a punto",
+      loanDisbursement:
+        debtAmount > 0 ? roundForCurrency(debtAmount, currency) : undefined,
+      notes:
+        debtAmount > 0
+          ? `Adquisición, escritura y reforma (${Math.round(finRatio * 100)}% financiado)`
+          : "Adquisición de propiedad, escritura y puesta a punto",
     });
 
     for (let m = 1; m <= months; m++) {
@@ -802,7 +823,8 @@ export function generateCashflowPeriods(
       Math.min(loanTerm - 1, Math.round(p.loanGraceMonths || 0))
     );
     const totalPropertyCost = p.acquisitionPrice + p.closingAndFurnishing;
-    const debtAmount = p.acquisitionPrice * (p.financedPercent / 100);
+    const finRatio = Math.min(100, Math.max(0, p.financedPercent || 0)) / 100;
+    const debtAmount = totalPropertyCost * finRatio;
     const equityInvested = Math.max(0, totalPropertyCost - debtAmount);
     const adjustOpex = p.adjustFixedCostsForInflation !== 0;
 
@@ -831,7 +853,12 @@ export function generateCashflowPeriods(
       actualOutflow: null,
       isCapex: true,
       status: "open",
-      notes: "Adquisición, escritura y equipamiento / amoblamiento Airbnb",
+      loanDisbursement:
+        debtAmount > 0 ? roundForCurrency(debtAmount, currency) : undefined,
+      notes:
+        debtAmount > 0
+          ? `Adquisición, reforma y amoblamiento Airbnb (${Math.round(finRatio * 100)}% financiado)`
+          : "Adquisición, escritura y equipamiento / amoblamiento Airbnb",
     });
 
     for (let m = 1; m <= months; m++) {
@@ -904,8 +931,12 @@ export function generateCashflowPeriods(
     const closingCost = p.purchasePrice * (p.closingCostsPercent / 100);
     const totalReno =
       p.renovationBudget * (1 + p.contingencyPercent / 100);
-    const debtAmount = p.purchasePrice * (p.bridgeLoanPercent / 100);
-    const equityAtPurchase = Math.max(0, p.purchasePrice + closingCost - debtAmount);
+    const upfrontPurchase = p.purchasePrice + closingCost;
+    const totalCost = upfrontPurchase + totalReno;
+    const finRatio = Math.min(100, Math.max(0, p.bridgeLoanPercent || 0)) / 100;
+    const debtAmount = totalCost * finRatio;
+    const equityAtPurchase = Math.max(0, upfrontPurchase - debtAmount);
+    let escrowRemaining = Math.max(0, debtAmount - upfrontPurchase);
 
     const monthlyBridgeInterest =
       debtAmount > 0 ? (debtAmount * (p.bridgeLoanAnnualRate / 100)) / 12 : 0;
@@ -924,12 +955,22 @@ export function generateCashflowPeriods(
       actualOutflow: null,
       isCapex: true,
       status: "open",
-      notes: "Compra del inmueble y gastos de escritura (neto crédito puente)",
+      loanDisbursement:
+        debtAmount > 0 ? roundForCurrency(debtAmount, currency) : undefined,
+      notes:
+        debtAmount > 0 && escrowRemaining > 0
+          ? "Desembolso crédito puente: cubre compra/cierre y deja saldo en caja para remodelación"
+          : "Compra del inmueble y gastos de escritura (neto crédito puente)",
     });
 
+    let totalEquityReno = 0;
     for (let m = 1; m <= months; m++) {
       const isFinal = m === months;
       const renoDraw = m <= renoMonths ? monthlyRenoDraw : 0;
+      const escrowUsed = Math.min(escrowRemaining, renoDraw);
+      escrowRemaining = Math.max(0, escrowRemaining - escrowUsed);
+      const equityRenoDraw = Math.max(0, renoDraw - escrowUsed);
+      totalEquityReno += equityRenoDraw;
       const sellCommission = isFinal
         ? p.targetSalePrice * (p.sellingCommissionPercent / 100)
         : 0;
@@ -937,7 +978,7 @@ export function generateCashflowPeriods(
 
       const inflow = isFinal ? p.targetSalePrice : 0;
       const outflow =
-        renoDraw +
+        equityRenoDraw +
         p.monthlyHoldingCosts +
         monthlyBridgeInterest +
         sellCommission +
@@ -953,19 +994,22 @@ export function generateCashflowPeriods(
         actualOutflow: null,
         isCapex: m <= renoMonths,
         status: "open",
+        escrowCapexUsed:
+          escrowUsed > 0 ? roundForCurrency(escrowUsed, currency) : undefined,
         notes: isFinal
           ? "Venta final del inmueble, comisión y cancelación crédito puente"
           : m <= renoMonths
-            ? "Obra de remodelación + gastos de tenencia"
+            ? escrowUsed > 0
+              ? "Remodelación cubierta con caja del crédito puente + tenencia"
+              : "Obra de remodelación + gastos de tenencia"
             : "Comercialización y gastos de tenencia",
       });
     }
 
-    const totalCost = p.purchasePrice + closingCost + totalReno;
     return {
       periods,
       propertyValue: roundForCurrency(totalCost, currency),
-      equityInvested: roundForCurrency(equityAtPurchase + totalReno, currency),
+      equityInvested: roundForCurrency(equityAtPurchase + totalEquityReno, currency),
       debtAmount: roundForCurrency(debtAmount, currency),
       loanRateAnnual: debtAmount > 0 ? p.bridgeLoanAnnualRate : undefined,
       loanTermMonths: debtAmount > 0 ? months : undefined,
@@ -982,8 +1026,8 @@ export function generateCashflowPeriods(
     const p = params as OperatingBusinessParams;
     const months = Math.max(3, Math.min(60, Math.round(p.horizonMonths)));
     const totalInitialCapex = p.initialCapex + p.workingCapital;
-    const debtAmount =
-      p.initialCapex * (Math.min(100, Math.max(0, p.financedCapexPercent || 0)) / 100);
+    const finRatio = Math.min(100, Math.max(0, p.financedCapexPercent || 0)) / 100;
+    const debtAmount = totalInitialCapex * finRatio;
     const equityInitial = Math.max(0, totalInitialCapex - debtAmount);
     const loanTerm = Math.max(12, Math.round(p.loanTermMonths || 60));
     const loanGrace = Math.max(
@@ -1028,9 +1072,13 @@ export function generateCashflowPeriods(
       actualOutflow: null,
       isCapex: true,
       status: "open",
+      loanDisbursement:
+        debtAmount > 0 ? roundForCurrency(debtAmount, currency) : undefined,
       notes:
         debtAmount > 0
-          ? "Aporte propio CAPEX y capital de trabajo (resto financiado con banco)"
+          ? debtAmount > p.initialCapex
+            ? `Desembolso préstamo (${Math.round(finRatio * 100)}%): cubre equipamiento y deja capital de trabajo en caja`
+            : "Aporte propio CAPEX y capital de trabajo (resto financiado con banco)"
           : "CAPEX en equipamiento, adecuación y capital de trabajo inicial",
     });
 
