@@ -8,7 +8,12 @@ import type {
   ProductMixItem,
   ProjectTemplateType,
 } from "@/types/investcore";
-import { COUNTRIES, DEFAULT_EXCHANGE_RATES, convertAmount } from "./currency";
+import {
+  COUNTRIES,
+  DEFAULT_EXCHANGE_RATES,
+  convertAmount,
+  getDefaultInflationRate,
+} from "./currency";
 import {
   calculateDebtAmortization,
   calculateProductMixSummary,
@@ -110,6 +115,7 @@ export interface RentalPropertyParams {
   monthlyRent: number;
   annualVacancyPercent: number;
   monthlyOpex: number;
+  adjustFixedCostsForInflation: number; // 1 = annual step escalation by project inflation, 0 = flat
   horizonMonths: number;
   annualAppreciationPercent: number;
   includeExitSale: number; // 1 = yes, 0 = no
@@ -126,6 +132,7 @@ export interface ShortTermRentalParams {
   occupancyPercent: number;
   platformFeePercent: number;
   monthlyFixedOpex: number;
+  adjustFixedCostsForInflation: number; // 1 = annual step escalation by project inflation, 0 = flat
   horizonMonths: number;
   annualAppreciationPercent: number;
   includeExitSale: number;
@@ -158,6 +165,7 @@ export interface OperatingBusinessParams {
   variableCostPercent: number; // Derived automatically from productMix (100 - weighted gross margin)
   commercialVariableCostPercent: number; // Optional commercial variable expenses on sales % (POS, commissions, delivery)
   fixedMonthlyOpex: number; // Pure fixed operating expenses (rent, payroll, utilities)
+  adjustFixedCostsForInflation: number; // 1 = annual step escalation by project inflation, 0 = flat
   horizonMonths: number;
   productMix: ProductMixItem[];
 }
@@ -350,6 +358,7 @@ export function buildOperatingBusinessPresetParams(
     variableCostPercent: summary.weightedVariableCostPercent,
     commercialVariableCostPercent: 0,
     fixedMonthlyOpex: scaleFromUsd(preset.monthlyOpexUsd, currency),
+    adjustFixedCostsForInflation: 1,
     horizonMonths: 24,
     productMix: mix,
   };
@@ -403,6 +412,7 @@ export function getDefaultTemplateParams(
             : Math.round(
                 convertAmount(480, "USD", currency, DEFAULT_EXCHANGE_RATES)
               ),
+        adjustFixedCostsForInflation: 1,
         horizonMonths: 36,
         annualAppreciationPercent: 3.5,
         includeExitSale: 1,
@@ -430,6 +440,7 @@ export function getDefaultTemplateParams(
             : Math.round(
                 convertAmount(420, "USD", currency, DEFAULT_EXCHANGE_RATES)
               ),
+        adjustFixedCostsForInflation: 1,
         horizonMonths: 36,
         annualAppreciationPercent: 4.0,
         includeExitSale: 1,
@@ -505,7 +516,8 @@ export function generateCashflowPeriods(
   params: AnyTemplateParams,
   currency: CurrencyCode,
   startDate: string,
-  idPrefix: string
+  idPrefix: string,
+  inflationRateAnnual = 0
 ): {
   periods: CashflowPeriod[];
   equityInvested?: number;
@@ -515,6 +527,7 @@ export function generateCashflowPeriods(
   loanTermMonths?: number;
   loanGraceMonths?: number;
   fixedMonthlyCosts?: number;
+  adjustFixedCostsForInflation?: boolean;
   variableMarginRatio?: number;
   commercialVariableCostPercent?: number;
   monthlyDebtService?: number;
@@ -601,6 +614,7 @@ export function generateCashflowPeriods(
     const totalPropertyCost = p.acquisitionPrice + p.closingAndRenovation;
     const debtAmount = p.acquisitionPrice * (p.financedPercent / 100);
     const equityInvested = Math.max(0, totalPropertyCost - debtAmount);
+    const adjustOpex = p.adjustFixedCostsForInflation !== 0;
 
     const debtSchedule =
       debtAmount > 0
@@ -635,10 +649,15 @@ export function generateCashflowPeriods(
         1 + p.annualAppreciationPercent / 100,
         yearIndex
       );
+      const opexEscalator =
+        adjustOpex && inflationRateAnnual > 0
+          ? Math.pow(1 + inflationRateAnnual / 100, yearIndex)
+          : 1;
       let inflow = effectiveMonthlyRent * rentEscalator;
       const debtRow = debtSchedule?.rows[m - 1];
       const periodDebtService = debtRow ? debtRow.payment : 0;
-      const outflow = p.monthlyOpex + periodDebtService;
+      const periodOpex = p.monthlyOpex * opexEscalator;
+      const outflow = periodOpex + periodDebtService;
 
       if (m === months && p.includeExitSale === 1) {
         const exitValue =
@@ -663,7 +682,9 @@ export function generateCashflowPeriods(
             ? "Renta mensual + valor residual neto de deuda"
             : debtRow?.isGrace
               ? "Renta mensual menos OPEX e interés (período de gracia)"
-              : "Renta neta de vacancia menos OPEX",
+              : yearIndex > 0 && adjustOpex && inflationRateAnnual > 0
+                ? `Renta mensual menos OPEX ajustado por inflación (Año ${yearIndex + 1})`
+                : "Renta neta de vacancia menos OPEX",
       });
     }
 
@@ -675,10 +696,8 @@ export function generateCashflowPeriods(
       loanRateAnnual: debtAmount > 0 ? p.annualLoanRate : undefined,
       loanTermMonths: debtAmount > 0 ? loanTerm : undefined,
       loanGraceMonths: debtAmount > 0 ? loanGrace : undefined,
-      fixedMonthlyCosts: roundForCurrency(
-        p.monthlyOpex + (debtSchedule?.monthlyPayment ?? 0),
-        currency
-      ),
+      fixedMonthlyCosts: roundForCurrency(p.monthlyOpex, currency),
+      adjustFixedCostsForInflation: adjustOpex,
       variableMarginRatio: Math.max(0.05, 1 - p.annualVacancyPercent / 100),
       monthlyDebtService: roundForCurrency(
         debtSchedule?.monthlyPayment ?? 0,
@@ -698,6 +717,7 @@ export function generateCashflowPeriods(
     const totalPropertyCost = p.acquisitionPrice + p.closingAndFurnishing;
     const debtAmount = p.acquisitionPrice * (p.financedPercent / 100);
     const equityInvested = Math.max(0, totalPropertyCost - debtAmount);
+    const adjustOpex = p.adjustFixedCostsForInflation !== 0;
 
     const debtSchedule =
       debtAmount > 0
@@ -733,13 +753,18 @@ export function generateCashflowPeriods(
         1 + p.annualAppreciationPercent / 100,
         yearIndex
       );
+      const opexEscalator =
+        adjustOpex && inflationRateAnnual > 0
+          ? Math.pow(1 + inflationRateAnnual / 100, yearIndex)
+          : 1;
       const monthlyRevenue = grossMonthlyRevenue * adrEscalator;
       const platformFee = monthlyRevenue * platformRatio;
       const debtRow = debtSchedule?.rows[m - 1];
       const periodDebtService = debtRow ? debtRow.payment : 0;
+      const periodFixedOpex = p.monthlyFixedOpex * opexEscalator;
 
       let inflow = monthlyRevenue;
-      const outflow = platformFee + p.monthlyFixedOpex + periodDebtService;
+      const outflow = platformFee + periodFixedOpex + periodDebtService;
 
       if (m === months && p.includeExitSale === 1) {
         const exitValue =
@@ -762,7 +787,9 @@ export function generateCashflowPeriods(
         notes:
           m === months && p.includeExitSale === 1
             ? "Ingreso Airbnb + venta residual neta de deuda"
-            : `ADR × ${p.occupancyPercent}% ocup. menos gestión y servicios`,
+            : yearIndex > 0 && adjustOpex && inflationRateAnnual > 0
+              ? `ADR × ${p.occupancyPercent}% ocup. · OPEX ajustado por inflación (Año ${yearIndex + 1})`
+              : `ADR × ${p.occupancyPercent}% ocup. menos gestión y servicios`,
       });
     }
 
@@ -774,10 +801,8 @@ export function generateCashflowPeriods(
       loanRateAnnual: debtAmount > 0 ? p.annualLoanRate : undefined,
       loanTermMonths: debtAmount > 0 ? loanTerm : undefined,
       loanGraceMonths: debtAmount > 0 ? loanGrace : undefined,
-      fixedMonthlyCosts: roundForCurrency(
-        p.monthlyFixedOpex + (debtSchedule?.monthlyPayment ?? 0),
-        currency
-      ),
+      fixedMonthlyCosts: roundForCurrency(p.monthlyFixedOpex, currency),
+      adjustFixedCostsForInflation: adjustOpex,
       variableMarginRatio: Math.max(0.05, 1 - platformRatio),
       monthlyDebtService: roundForCurrency(
         debtSchedule?.monthlyPayment ?? 0,
@@ -904,6 +929,7 @@ export function generateCashflowPeriods(
       0.01,
       mixSummary.weightedMarginRatio - commercialVarPct / 100
     );
+    const adjustOpex = p.adjustFixedCostsForInflation !== 0;
 
     periods.push({
       id: `${idPrefix}-m0`,
@@ -922,16 +948,27 @@ export function generateCashflowPeriods(
     });
 
     for (let m = 1; m <= months; m++) {
+      const yearIndex = Math.floor((m - 1) / 12);
       const rampFactor =
         p.enableYear1Ramp === 1 && m <= 12 ? YEAR1_RAMP_WEIGHTS[m - 1] : 1.0;
       const growthFactor = Math.pow(1 + p.monthlyGrowthPercent / 100, m - 1);
       const revenue = p.initialMonthlyRevenue * growthFactor * rampFactor;
       const cogsCost = revenue * (effectiveVarCostPct / 100);
       const commercialVarCost = revenue * (commercialVarPct / 100);
+      const opexEscalator =
+        adjustOpex && inflationRateAnnual > 0
+          ? Math.pow(1 + inflationRateAnnual / 100, yearIndex)
+          : 1;
+      const periodFixedOpex = p.fixedMonthlyOpex * opexEscalator;
       const debtRow = debtSchedule?.rows[m - 1];
       const periodDebtService = debtRow ? debtRow.payment : 0;
       const totalOutflow =
-        cogsCost + commercialVarCost + p.fixedMonthlyOpex + periodDebtService;
+        cogsCost + commercialVarCost + periodFixedOpex + periodDebtService;
+
+      const inflationNote =
+        yearIndex > 0 && adjustOpex && inflationRateAnnual > 0
+          ? ` · OPEX +inf. Año ${yearIndex + 1}`
+          : "";
 
       periods.push({
         id: `${idPrefix}-m${m}`,
@@ -946,7 +983,7 @@ export function generateCashflowPeriods(
         notes:
           rampFactor < 1
             ? `Rampa Año 1 (${Math.round(rampFactor * 100)}%) · margen bruto ${mixSummary.weightedGrossMarginPercent.toFixed(1)}%${commercialVarPct > 0 ? ` · var. com. ${commercialVarPct.toFixed(1)}%` : ""}`
-            : `Operación Mes ${m} (margen bruto ${mixSummary.weightedGrossMarginPercent.toFixed(1)}%${commercialVarPct > 0 ? ` · var. com. ${commercialVarPct.toFixed(1)}%` : ""})`,
+            : `Operación Mes ${m} (margen bruto ${mixSummary.weightedGrossMarginPercent.toFixed(1)}%${commercialVarPct > 0 ? ` · var. com. ${commercialVarPct.toFixed(1)}%` : ""}${inflationNote})`,
       });
     }
 
@@ -959,6 +996,7 @@ export function generateCashflowPeriods(
       loanTermMonths: debtAmount > 0 ? loanTerm : undefined,
       loanGraceMonths: debtAmount > 0 ? loanGrace : undefined,
       fixedMonthlyCosts: roundForCurrency(p.fixedMonthlyOpex, currency),
+      adjustFixedCostsForInflation: adjustOpex,
       variableMarginRatio: netContributionRatio,
       commercialVariableCostPercent: commercialVarPct,
       monthlyDebtService: roundForCurrency(
@@ -1062,12 +1100,15 @@ export function createProjectFromTemplate(input: {
   timestamp?: string;
 }): InvestmentProject {
   const countryCfg = COUNTRIES[input.country];
+  const resolvedInflation =
+    input.inflationRateAnnual ?? getDefaultInflationRate(input.currency);
   const generated = generateCashflowPeriods(
     input.templateType,
     input.params,
     input.currency,
     input.startDate,
-    input.id
+    input.id,
+    resolvedInflation
   );
 
   const now = input.timestamp ?? "2026-01-01T00:00:00.000Z";
@@ -1090,8 +1131,7 @@ export function createProjectFromTemplate(input: {
     currency: input.currency,
     startDate: input.startDate,
     discountRateAnnual: input.discountRateAnnual,
-    inflationRateAnnual:
-      input.inflationRateAnnual ?? countryCfg.defaultInflationRate,
+    inflationRateAnnual: resolvedInflation,
     benchmarkRateAnnual: input.benchmarkRateAnnual ?? 6.5,
     taxRateReference: countryCfg.incomeTaxRate,
     vatRateReference: countryCfg.vatRate,
@@ -1103,6 +1143,7 @@ export function createProjectFromTemplate(input: {
     loanTermMonths: generated.loanTermMonths,
     loanGraceMonths: generated.loanGraceMonths,
     fixedMonthlyCosts: generated.fixedMonthlyCosts,
+    adjustFixedCostsForInflation: generated.adjustFixedCostsForInflation,
     variableMarginRatio: generated.variableMarginRatio,
     commercialVariableCostPercent: generated.commercialVariableCostPercent,
     productMix: generated.productMix,
@@ -1117,7 +1158,8 @@ export function createProjectFromTemplate(input: {
  * Reprojects plannedInflow and plannedOutflow for open operating periods
  * (periodIndex > 0 && status === "open") when key assumptions are edited
  * (e.g. monthlyGrowthPercent, initialMonthlyRevenue, fixedMonthlyCosts,
- * commercialVariableCostPercent, enableYear1Ramp, or debt parameters).
+ * adjustFixedCostsForInflation, inflationRateAnnual, commercialVariableCostPercent,
+ * enableYear1Ramp, or debt parameters).
  * Preserves Month 0, all closed periods, and all recorded actuals untouched.
  */
 export function reprojectOpenPeriodsForEdit(
@@ -1127,6 +1169,8 @@ export function reprojectOpenPeriodsForEdit(
     monthlyGrowthPercent: number;
     enableYear1Ramp?: number;
     fixedMonthlyCosts: number;
+    adjustFixedCostsForInflation?: boolean;
+    inflationRateAnnual?: number;
     commercialVariableCostPercent: number;
     debtAmount: number;
     loanRateAnnual: number;
@@ -1150,6 +1194,17 @@ export function reprojectOpenPeriodsForEdit(
         )
       : null;
   const monthlyDebtService = debtSchedule?.monthlyPayment ?? 0;
+
+  const adjustOpex =
+    updates.adjustFixedCostsForInflation ??
+    project.adjustFixedCostsForInflation !== false;
+  const inflationPct =
+    updates.inflationRateAnnual ?? project.inflationRateAnnual ?? 0;
+  const getOpexEscalator = (periodIndex: number): number => {
+    if (!adjustOpex || inflationPct <= 0 || periodIndex <= 0) return 1;
+    const yearIndex = Math.floor((periodIndex - 1) / 12);
+    return Math.pow(1 + inflationPct / 100, yearIndex);
+  };
 
   if (project.templateType === "operating_business") {
     const mixItems =
@@ -1187,15 +1242,20 @@ export function reprojectOpenPeriodsForEdit(
         return period;
       }
       const m = period.periodIndex;
+      const yearIndex = Math.floor((m - 1) / 12);
       const rampFactor =
         rampEnabled && m <= 12 ? YEAR1_RAMP_WEIGHTS[m - 1] : 1.0;
       const growthFactor = Math.pow(1 + updates.monthlyGrowthPercent / 100, m - 1);
       const revenue = baseRevenue * growthFactor * rampFactor;
+      const periodFixedOpex = updates.fixedMonthlyCosts * getOpexEscalator(m);
       const periodDebt = debtSchedule?.rows[m - 1]?.payment ?? 0;
       const outflow =
-        revenue * (cogsRatio + commVarRatio) +
-        updates.fixedMonthlyCosts +
-        periodDebt;
+        revenue * (cogsRatio + commVarRatio) + periodFixedOpex + periodDebt;
+
+      const inflationNote =
+        yearIndex > 0 && adjustOpex && inflationPct > 0
+          ? ` · OPEX +inf. Año ${yearIndex + 1}`
+          : "";
 
       return {
         ...period,
@@ -1204,13 +1264,120 @@ export function reprojectOpenPeriodsForEdit(
         notes:
           rampFactor < 1
             ? `Rampa Año 1 (${Math.round(rampFactor * 100)}%) · crec. ${updates.monthlyGrowthPercent.toFixed(1)}%/m · margen bruto ${mixSummary.weightedGrossMarginPercent.toFixed(1)}%`
-            : `Operación Mes ${m} (crec. ${updates.monthlyGrowthPercent.toFixed(1)}%/m · margen bruto ${mixSummary.weightedGrossMarginPercent.toFixed(1)}%)`,
+            : `Operación Mes ${m} (crec. ${updates.monthlyGrowthPercent.toFixed(1)}%/m · margen bruto ${mixSummary.weightedGrossMarginPercent.toFixed(1)}%${inflationNote})`,
       };
     });
 
     return {
       periods,
       variableMarginRatio: netContribRatio,
+      monthlyDebtService: roundForCurrency(monthlyDebtService, project.currency),
+    };
+  }
+
+  if (project.templateType === "rental_property") {
+    const prevGrowth = Number(project.templateParams.monthlyGrowthPercent ?? 0);
+    const commVarRatio =
+      Math.max(0, Math.min(80, updates.commercialVariableCostPercent)) / 100;
+    const includeExitSale = Number(project.templateParams.includeExitSale ?? 1) === 1;
+
+    const periods = project.periods.map((period) => {
+      if (period.periodIndex === 0 || period.status === "closed") {
+        return period;
+      }
+      const m = period.periodIndex;
+      const yearIndex = Math.floor((m - 1) / 12);
+      const prevFactor = Math.pow(1 + prevGrowth / 100, m - 1);
+      const nextFactor = Math.pow(1 + updates.monthlyGrowthPercent / 100, m - 1);
+      const scale = prevFactor > 0 ? nextFactor / prevFactor : 1;
+      const nextInflow = period.plannedInflow * scale;
+      const periodFixedOpex = updates.fixedMonthlyCosts * getOpexEscalator(m);
+      const periodDebt = debtSchedule?.rows[m - 1]?.payment ?? 0;
+      const operatingRev =
+        m === months && includeExitSale
+          ? (project.periods[Math.max(1, m - 1)]?.plannedInflow ?? nextInflow) * scale
+          : nextInflow;
+      const outflow =
+        operatingRev * commVarRatio + periodFixedOpex + periodDebt;
+
+      return {
+        ...period,
+        plannedInflow: roundForCurrency(nextInflow, project.currency),
+        plannedOutflow: roundForCurrency(outflow, project.currency),
+        notes:
+          m === months && includeExitSale
+            ? "Renta mensual + valor residual neto de deuda"
+            : yearIndex > 0 && adjustOpex && inflationPct > 0
+              ? `Renta mensual menos OPEX ajustado por inflación (Año ${yearIndex + 1})`
+              : "Renta neta de vacancia menos OPEX",
+      };
+    });
+
+    return {
+      periods,
+      variableMarginRatio: project.variableMarginRatio,
+      monthlyDebtService: roundForCurrency(monthlyDebtService, project.currency),
+    };
+  }
+
+  if (project.templateType === "short_term_rental") {
+    const prevGrowth = Number(project.templateParams.monthlyGrowthPercent ?? 0);
+    const platformRatio =
+      Math.min(60, Math.max(0, Number(project.templateParams.platformFeePercent ?? 18))) /
+      100;
+    const commVarRatio =
+      Math.max(0, Math.min(80, updates.commercialVariableCostPercent)) / 100;
+    const includeExitSale = Number(project.templateParams.includeExitSale ?? 1) === 1;
+    const adrNightly = Number(project.templateParams.adrNightly ?? 0);
+    const occupancyPct = Number(project.templateParams.occupancyPercent ?? 68);
+    const annualApprec = Number(
+      project.templateParams.annualAppreciationPercent ?? 3.5
+    );
+
+    const periods = project.periods.map((period) => {
+      if (period.periodIndex === 0 || period.status === "closed") {
+        return period;
+      }
+      const m = period.periodIndex;
+      const yearIndex = Math.floor((m - 1) / 12);
+      const prevFactor = Math.pow(1 + prevGrowth / 100, m - 1);
+      const nextFactor = Math.pow(1 + updates.monthlyGrowthPercent / 100, m - 1);
+      const scale = prevFactor > 0 ? nextFactor / prevFactor : 1;
+      const nextInflow = period.plannedInflow * scale;
+      const operatingRev =
+        m === months && includeExitSale
+          ? adrNightly > 0
+            ? adrNightly *
+              30.4 *
+              (Math.min(100, Math.max(0, occupancyPct)) / 100) *
+              Math.pow(1 + annualApprec / 100, yearIndex) *
+              scale
+            : (project.periods[Math.max(1, m - 1)]?.plannedInflow ?? nextInflow) *
+              scale
+          : nextInflow;
+      const periodFixedOpex = updates.fixedMonthlyCosts * getOpexEscalator(m);
+      const periodDebt = debtSchedule?.rows[m - 1]?.payment ?? 0;
+      const outflow =
+        operatingRev * (platformRatio + commVarRatio) +
+        periodFixedOpex +
+        periodDebt;
+
+      return {
+        ...period,
+        plannedInflow: roundForCurrency(nextInflow, project.currency),
+        plannedOutflow: roundForCurrency(outflow, project.currency),
+        notes:
+          m === months && includeExitSale
+            ? "Ingreso Airbnb + venta residual neta de deuda"
+            : yearIndex > 0 && adjustOpex && inflationPct > 0
+              ? `ADR × ${occupancyPct}% ocup. · OPEX ajustado por inflación (Año ${yearIndex + 1})`
+              : `ADR × ${occupancyPct}% ocup. menos gestión y servicios`,
+      };
+    });
+
+    return {
+      periods,
+      variableMarginRatio: Math.max(0.05, 1 - platformRatio - commVarRatio),
       monthlyDebtService: roundForCurrency(monthlyDebtService, project.currency),
     };
   }

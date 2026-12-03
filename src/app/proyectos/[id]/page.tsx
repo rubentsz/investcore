@@ -236,6 +236,8 @@ function ProjectDetailContent() {
   const handleApplyMixToOpenPeriods = () => {
     const summary = calculateProductMixSummary(activeProductMix);
     const fixedCosts = project.fixedMonthlyCosts ?? 0;
+    const adjustOpex = project.adjustFixedCostsForInflation !== false;
+    const inflationPct = project.inflationRateAnnual ?? 0;
     const commercialVarPct = project.commercialVariableCostPercent ?? 0;
     const totalVarRatio =
       (summary.weightedVariableCostPercent + commercialVarPct) / 100;
@@ -253,16 +255,26 @@ function ProjectDetailContent() {
         if (period.periodIndex === 0 || period.status === "closed") {
           return period;
         }
+        const yearIndex = Math.floor((period.periodIndex - 1) / 12);
+        const opexEscalator =
+          adjustOpex && inflationPct > 0
+            ? Math.pow(1 + inflationPct / 100, yearIndex)
+            : 1;
+        const periodFixed = fixedCosts * opexEscalator;
         const rawOutflow =
-          period.plannedInflow * totalVarRatio + fixedCosts + monthlyDebt;
+          period.plannedInflow * totalVarRatio + periodFixed + monthlyDebt;
         const nextOutflow =
           p.currency === "PYG" || p.currency === "COP" || p.currency === "CLP"
             ? Math.round(rawOutflow)
             : Math.round(rawOutflow * 100) / 100;
+        const inflationNote =
+          yearIndex > 0 && adjustOpex && inflationPct > 0
+            ? ` · OPEX +inf. Año ${yearIndex + 1}`
+            : "";
         return {
           ...period,
           plannedOutflow: nextOutflow,
-          notes: `Reproyectado: margen bruto ${summary.weightedGrossMarginPercent.toFixed(1)}%${commercialVarPct > 0 ? ` · var. com. ${commercialVarPct.toFixed(1)}%` : ""}`,
+          notes: `Reproyectado: margen bruto ${summary.weightedGrossMarginPercent.toFixed(1)}%${commercialVarPct > 0 ? ` · var. com. ${commercialVarPct.toFixed(1)}%` : ""}${inflationNote}`,
         };
       }),
     }));

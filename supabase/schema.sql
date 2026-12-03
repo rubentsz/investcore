@@ -37,6 +37,7 @@ create table if not exists public.projects (
   loan_term_months integer,
   loan_grace_months integer default 0,
   fixed_monthly_costs numeric(18, 2),
+  adjust_fixed_costs_for_inflation boolean not null default true,
   variable_margin_ratio numeric(8, 6),
   commercial_variable_cost_percent numeric(8, 4) default 0,
   product_mix jsonb,

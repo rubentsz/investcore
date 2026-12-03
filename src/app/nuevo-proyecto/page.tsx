@@ -28,6 +28,7 @@ import {
   formatCurrency,
   formatMonths,
   formatPercent,
+  getDefaultInflationRate,
   getRecommendedDiscountRate,
 } from "@/lib/currency";
 import {
@@ -127,8 +128,8 @@ export default function NewProjectPage() {
   const [discountRateAnnual, setDiscountRateAnnual] = useState<number>(() =>
     getRecommendedDiscountRate("PY", "real_estate_dev")
   );
-  const [inflationRateAnnual, setInflationRateAnnual] = useState<number>(
-    COUNTRIES.PY.defaultInflationRate
+  const [inflationRateAnnual, setInflationRateAnnual] = useState<number>(() =>
+    getDefaultInflationRate("PYG")
   );
   const [benchmarkRateAnnual, setBenchmarkRateAnnual] = useState<number>(6.5);
   const [params, setParams] = useState<AnyTemplateParams>(() =>
@@ -172,27 +173,35 @@ export default function NewProjectPage() {
   const handleCountryChange = (nextCountry: CountryCode) => {
     setFormError(null);
     const cfg = COUNTRIES[nextCountry];
+    const nextInflation = getDefaultInflationRate(cfg.defaultCurrency);
     setCountry(nextCountry);
     setCurrency(cfg.defaultCurrency);
     setDiscountRateAnnual(
       getRecommendedDiscountRate(nextCountry, templateType)
     );
-    setInflationRateAnnual(cfg.defaultInflationRate);
+    setInflationRateAnnual(nextInflation);
     setParams(
-      buildSyncedDefaults(
-        templateType,
-        cfg.defaultCurrency,
-        cfg.defaultInflationRate
-      )
+      buildSyncedDefaults(templateType, cfg.defaultCurrency, nextInflation)
     );
   };
 
   const handleCurrencyChange = (nextCurrency: CurrencyCode) => {
     setFormError(null);
+    const nextInflation = getDefaultInflationRate(nextCurrency);
     setCurrency(nextCurrency);
-    setParams(
-      buildSyncedDefaults(templateType, nextCurrency, inflationRateAnnual)
-    );
+    setInflationRateAnnual(nextInflation);
+    setParams(buildSyncedDefaults(templateType, nextCurrency, nextInflation));
+  };
+
+  const handleInflationChange = (nextInflation: number) => {
+    setFormError(null);
+    setInflationRateAnnual(nextInflation);
+    if (templateType === "financial_investment") {
+      setParams((prev) => ({
+        ...(prev as FinancialInvestmentParams),
+        expectedInflationPercent: nextInflation,
+      }));
+    }
   };
 
   const handleBusinessPresetSelect = (presetId: BusinessSectorPreset) => {
@@ -559,12 +568,28 @@ export default function NewProjectPage() {
                 />
               </label>
 
-              <label className="block space-y-1 sm:col-span-2">
+              <label className="block space-y-1">
                 <span className="text-xs font-medium text-zinc-700">
-                  Tasa de Alternativa Pasiva / Benchmark Anual (%) —{" "}
-                  <span className="font-normal text-zinc-400">
-                    Para comparar contra plazo fijo / bonos del tesoro
-                  </span>
+                  Inflación Anual Esperada ({currency}, %)
+                </span>
+                <NumericInput
+                  value={inflationRateAnnual}
+                  decimals={2}
+                  min={0}
+                  max={300}
+                  ariaLabel="Inflación anual esperada"
+                  onChange={handleInflationChange}
+                  className="w-full rounded-md border border-[#E5E7EB] bg-white px-3 py-2 text-xs text-zinc-900 focus:border-[#2563EB] focus:outline-none"
+                />
+                <span className="block text-[10px] text-zinc-400">
+                  Autoajustada según la divisa ({currency}); se usa en OPEX y
+                  retorno real.
+                </span>
+              </label>
+
+              <label className="block space-y-1">
+                <span className="text-xs font-medium text-zinc-700">
+                  Alternativa Pasiva / Benchmark (%)
                 </span>
                 <NumericInput
                   value={benchmarkRateAnnual}
@@ -575,6 +600,9 @@ export default function NewProjectPage() {
                   onChange={setBenchmarkRateAnnual}
                   className="w-full rounded-md border border-[#E5E7EB] bg-white px-3 py-2 text-xs text-zinc-900 focus:border-[#2563EB] focus:outline-none"
                 />
+                <span className="block text-[10px] text-zinc-400">
+                  Para comparar contra plazo fijo o bonos del tesoro.
+                </span>
               </label>
             </div>
 
@@ -604,6 +632,7 @@ export default function NewProjectPage() {
               <RentalPropertyFields
                 params={params as RentalPropertyParams}
                 currency={currency}
+                inflationRateAnnual={inflationRateAnnual}
                 onChange={updateParam}
               />
             )}
@@ -612,6 +641,7 @@ export default function NewProjectPage() {
               <ShortTermRentalFields
                 params={params as ShortTermRentalParams}
                 currency={currency}
+                inflationRateAnnual={inflationRateAnnual}
                 onChange={updateParam}
               />
             )}
@@ -628,6 +658,7 @@ export default function NewProjectPage() {
               <OperatingBusinessFields
                 params={params as OperatingBusinessParams}
                 currency={currency}
+                inflationRateAnnual={inflationRateAnnual}
                 onChange={updateParam}
                 onSelectPreset={handleBusinessPresetSelect}
               />
@@ -1082,13 +1113,46 @@ function RealEstateDevFields({
   );
 }
 
+function OpexInflationToggle({
+  checked,
+  inflationRateAnnual,
+  onToggle,
+}: {
+  checked: boolean;
+  inflationRateAnnual: number;
+  onToggle: (next: number) => void;
+}) {
+  return (
+    <label className="flex items-start justify-between gap-3 rounded-md border border-[#E5E7EB] bg-[#FAFAFA] px-3 py-2.5 text-xs sm:col-span-2">
+      <div className="min-w-0">
+        <span className="font-medium text-zinc-800 block">
+          Ajustar gastos fijos anualmente por inflación (+
+          {inflationRateAnnual.toFixed(1)}%/año desde Año 2)
+        </span>
+        <span className="text-[10px] text-zinc-500">
+          Año 1 usa el monto base; desde el Mes 13 escala cada 12 meses según la
+          inflación anual configurada en el paso 2.
+        </span>
+      </div>
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(e) => onToggle(e.target.checked ? 1 : 0)}
+        className="mt-0.5 h-4 w-4 shrink-0 rounded border-zinc-300 text-[#2563EB] focus:ring-[#2563EB]"
+      />
+    </label>
+  );
+}
+
 function RentalPropertyFields({
   params,
   currency,
+  inflationRateAnnual,
   onChange,
 }: {
   params: RentalPropertyParams;
   currency: CurrencyCode;
+  inflationRateAnnual: number;
   onChange: (k: string, v: number | string) => void;
 }) {
   return (
@@ -1137,6 +1201,11 @@ function RentalPropertyFields({
         max={90}
         onChange={(v) => onChange("financedPercent", v)}
         suffix="%"
+      />
+      <OpexInflationToggle
+        checked={params.adjustFixedCostsForInflation !== 0}
+        inflationRateAnnual={inflationRateAnnual}
+        onToggle={(v) => onChange("adjustFixedCostsForInflation", v)}
       />
       <FieldInput
         label="Tasa Anual del Préstamo (%)"
@@ -1203,10 +1272,12 @@ function RentalPropertyFields({
 function ShortTermRentalFields({
   params,
   currency,
+  inflationRateAnnual,
   onChange,
 }: {
   params: ShortTermRentalParams;
   currency: CurrencyCode;
+  inflationRateAnnual: number;
   onChange: (k: string, v: number | string) => void;
 }) {
   return (
@@ -1257,6 +1328,11 @@ function ShortTermRentalFields({
         value={params.monthlyFixedOpex}
         currency={currency}
         onChange={(v) => onChange("monthlyFixedOpex", v)}
+      />
+      <OpexInflationToggle
+        checked={params.adjustFixedCostsForInflation !== 0}
+        inflationRateAnnual={inflationRateAnnual}
+        onToggle={(v) => onChange("adjustFixedCostsForInflation", v)}
       />
       <FieldInput
         label={<FinanceTerm termKey="ltv" label="Financiamiento / Hipoteca (%)" />}
@@ -1419,11 +1495,13 @@ function FixAndFlipFields({
 function OperatingBusinessFields({
   params,
   currency,
+  inflationRateAnnual,
   onChange,
   onSelectPreset,
 }: {
   params: OperatingBusinessParams;
   currency: CurrencyCode;
+  inflationRateAnnual: number;
   onChange: (k: string, v: number | string | ProductMixItem[]) => void;
   onSelectPreset: (presetId: BusinessSectorPreset) => void;
 }) {
@@ -1443,6 +1521,8 @@ function OperatingBusinessFields({
   const fixedOpex = Math.max(0, params.fixedMonthlyOpex || 0);
   const ebitdaAmount = contributionAmount - fixedOpex;
   const ebitdaPct = regimeRevenue > 0 ? (ebitdaAmount / regimeRevenue) * 100 : 0;
+  const opexInflationOn =
+    params.adjustFixedCostsForInflation !== 0 && inflationRateAnnual > 0;
 
   return (
     <div className="space-y-5">
@@ -1608,12 +1688,18 @@ function OperatingBusinessFields({
           label={
             <FinanceTerm
               termKey="opex"
-              label={`Gastos Fijos Operativos Mensuales (${currency})`}
+              label={`Gastos Fijos Operativos Mensuales — Base Año 1 (${currency})`}
             />
           }
           value={params.fixedMonthlyOpex}
           currency={currency}
           onChange={(v) => onChange("fixedMonthlyOpex", v)}
+        />
+
+        <OpexInflationToggle
+          checked={params.adjustFixedCostsForInflation !== 0}
+          inflationRateAnnual={inflationRateAnnual}
+          onToggle={(v) => onChange("adjustFixedCostsForInflation", v)}
         />
       </div>
 
@@ -1621,7 +1707,7 @@ function OperatingBusinessFields({
       <div className="rounded-lg border border-[#E5E7EB] bg-[#FAFAFA] p-4 space-y-2">
         <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-2">
           <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-700">
-            Estructura Mensual en Régimen (Vista Previa)
+            Estructura Mensual en Régimen ({opexInflationOn ? "Base Año 1" : "Vista Previa"})
           </span>
           <span className="text-[10px] font-mono text-zinc-400">
             {currency} / mes

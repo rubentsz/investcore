@@ -156,6 +156,7 @@ export function buildSeedProjects(): InvestmentProject[] {
       monthlyRent: 2_350,
       annualVacancyPercent: 5,
       monthlyOpex: 540,
+      adjustFixedCostsForInflation: 1,
       horizonMonths: 36,
       annualAppreciationPercent: 3.5,
       includeExitSale: 1,

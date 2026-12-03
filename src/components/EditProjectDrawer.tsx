@@ -21,6 +21,10 @@ export function EditProjectDrawer({
   onSave,
 }: EditProjectDrawerProps) {
   const isOperatingBusiness = project.templateType === "operating_business";
+  const supportsOpexInflation =
+    project.templateType === "operating_business" ||
+    project.templateType === "rental_property" ||
+    project.templateType === "short_term_rental";
   const initialGrowth = Number(project.templateParams.monthlyGrowthPercent ?? 0);
   const initialBaseRevenue = Number(
     project.templateParams.initialMonthlyRevenue ??
@@ -29,6 +33,10 @@ export function EditProjectDrawer({
   );
   const initialRamp =
     Number(project.templateParams.enableYear1Ramp ?? 0) === 1;
+  const initialAdjustOpexInflation =
+    project.adjustFixedCostsForInflation !== undefined
+      ? project.adjustFixedCostsForInflation
+      : Number(project.templateParams.adjustFixedCostsForInflation ?? 1) !== 0;
 
   const [name, setName] = useState(project.name);
   const [description, setDescription] = useState(project.description);
@@ -55,6 +63,8 @@ export function EditProjectDrawer({
   const [fixedMonthlyCosts, setFixedMonthlyCosts] = useState(
     project.fixedMonthlyCosts ?? 0
   );
+  const [adjustFixedCostsForInflation, setAdjustFixedCostsForInflation] =
+    useState(initialAdjustOpexInflation);
   const [commercialVariableCostPercent, setCommercialVariableCostPercent] =
     useState(project.commercialVariableCostPercent ?? 0);
   const [debtAmount, setDebtAmount] = useState(project.debtAmount ?? 0);
@@ -90,6 +100,10 @@ export function EditProjectDrawer({
       (Math.abs(initialMonthlyRevenue - initialBaseRevenue) > 1e-4 ||
         enableYear1Ramp !== initialRamp)) ||
     Math.abs(fixedMonthlyCosts - (project.fixedMonthlyCosts ?? 0)) > 1e-4 ||
+    (supportsOpexInflation &&
+      (adjustFixedCostsForInflation !== initialAdjustOpexInflation ||
+        Math.abs(inflationRateAnnual - (project.inflationRateAnnual ?? 0)) >
+          1e-6)) ||
     Math.abs(
       commercialVariableCostPercent -
         (project.commercialVariableCostPercent ?? 0)
@@ -144,6 +158,10 @@ export function EditProjectDrawer({
               : 0
             : undefined,
           fixedMonthlyCosts: safeFixed,
+          adjustFixedCostsForInflation: supportsOpexInflation
+            ? adjustFixedCostsForInflation
+            : undefined,
+          inflationRateAnnual,
           commercialVariableCostPercent: safeCommercialVar,
           debtAmount: safeDebt,
           loanRateAnnual,
@@ -162,6 +180,9 @@ export function EditProjectDrawer({
       taxRateReference,
       applyIncomeTax,
       fixedMonthlyCosts: safeFixed > 0 ? safeFixed : project.fixedMonthlyCosts,
+      adjustFixedCostsForInflation: supportsOpexInflation
+        ? adjustFixedCostsForInflation
+        : project.adjustFixedCostsForInflation,
       commercialVariableCostPercent: safeCommercialVar,
       variableMarginRatio:
         reprojected?.variableMarginRatio ?? project.variableMarginRatio,
@@ -177,9 +198,22 @@ export function EditProjectDrawer({
               enableYear1Ramp: enableYear1Ramp ? 1 : 0,
             }
           : {}),
+        ...(supportsOpexInflation
+          ? {
+              adjustFixedCostsForInflation: adjustFixedCostsForInflation
+                ? 1
+                : 0,
+            }
+          : {}),
         monthlyGrowthPercent: safeGrowth,
         fixedMonthlyOpex:
           safeFixed > 0 ? safeFixed : project.templateParams.fixedMonthlyOpex,
+        ...(project.templateType === "rental_property" && safeFixed > 0
+          ? { monthlyOpex: safeFixed }
+          : {}),
+        ...(project.templateType === "short_term_rental" && safeFixed > 0
+          ? { monthlyFixedOpex: safeFixed }
+          : {}),
         commercialVariableCostPercent: safeCommercialVar,
         annualLoanRate: loanRateAnnual,
         loanTermMonths: safeTerm,
@@ -450,6 +484,29 @@ export function EditProjectDrawer({
                   </span>
                 </label>
               </div>
+
+              {supportsOpexInflation && (
+                <label className="flex items-start justify-between gap-3 rounded-md border border-[#E5E7EB] bg-[#FAFAFA] px-3 py-2 text-xs">
+                  <div>
+                    <span className="font-medium text-zinc-800 block">
+                      Ajustar gastos fijos anualmente por inflación (+
+                      {inflationRateAnnual.toFixed(1)}%/año desde Año 2)
+                    </span>
+                    <span className="text-[10px] text-zinc-500">
+                      Año 1 = base 1.0x; a partir del Mes 13 escala cada 12
+                      meses según la inflación anual configurada arriba.
+                    </span>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={adjustFixedCostsForInflation}
+                    onChange={(e) =>
+                      setAdjustFixedCostsForInflation(e.target.checked)
+                    }
+                    className="mt-0.5 h-4 w-4 shrink-0 rounded border-zinc-300 text-[#2563EB] focus:ring-[#2563EB]"
+                  />
+                </label>
+              )}
 
               <div className="grid grid-cols-2 gap-3">
                 <label className="block space-y-1">

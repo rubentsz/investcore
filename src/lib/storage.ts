@@ -35,6 +35,7 @@ interface DbProjectRow {
   loan_term_months?: number | null;
   loan_grace_months?: number | null;
   fixed_monthly_costs: number | null;
+  adjust_fixed_costs_for_inflation?: boolean | null;
   variable_margin_ratio: number | null;
   commercial_variable_cost_percent?: number | null;
   product_mix?: InvestmentProject["productMix"] | null;
@@ -101,6 +102,11 @@ function mapDbToProject(row: DbProjectRow): InvestmentProject {
     fixedMonthlyCosts:
       row.fixed_monthly_costs !== null
         ? Number(row.fixed_monthly_costs)
+        : undefined,
+    adjustFixedCostsForInflation:
+      row.adjust_fixed_costs_for_inflation !== null &&
+      row.adjust_fixed_costs_for_inflation !== undefined
+        ? Boolean(row.adjust_fixed_costs_for_inflation)
         : undefined,
     variableMarginRatio:
       row.variable_margin_ratio !== null
@@ -218,6 +224,9 @@ export async function persistProjectUpsert(
       loan_term_months: project.loanTermMonths ?? null,
       loan_grace_months: project.loanGraceMonths ?? null,
       fixed_monthly_costs: project.fixedMonthlyCosts ?? null,
+      adjust_fixed_costs_for_inflation: Boolean(
+        project.adjustFixedCostsForInflation ?? true
+      ),
       variable_margin_ratio: project.variableMarginRatio ?? null,
       commercial_variable_cost_percent:
         project.commercialVariableCostPercent ?? 0,
@@ -531,6 +540,7 @@ export function encodeProjectToShareParam(project: InvestmentProject): string {
     lt: project.loanTermMonths,
     lg: project.loanGraceMonths,
     fc: project.fixedMonthlyCosts,
+    afi: project.adjustFixedCostsForInflation === false ? 0 : 1,
     vm: project.variableMarginRatio,
     cv: project.commercialVariableCostPercent,
     pm: project.productMix,
@@ -605,6 +615,7 @@ export function decodeProjectFromShareParam(
       lt?: number;
       lg?: number;
       fc?: number;
+      afi?: number;
       vm?: number;
       cv?: number;
       pm?: InvestmentProject["productMix"];
@@ -651,6 +662,8 @@ export function decodeProjectFromShareParam(
       loanTermMonths: data.lt,
       loanGraceMonths: data.lg,
       fixedMonthlyCosts: data.fc,
+      adjustFixedCostsForInflation:
+        data.afi !== undefined ? Boolean(data.afi) : undefined,
       variableMarginRatio: data.vm,
       commercialVariableCostPercent: data.cv,
       productMix: data.pm,

@@ -226,6 +226,22 @@ export const COUNTRIES: Record<CountryCode, CountryConfig> = {
   },
 };
 
+export const CURRENCY_DEFAULT_INFLATION: Record<CurrencyCode, number> = {
+  USD: 2.8,
+  EUR: 2.6,
+  PYG: 4.2,
+  BRL: 4.5,
+  ARS: 25.0,
+  MXN: 4.2,
+  COP: 5.2,
+  CLP: 3.8,
+  UYU: 5.0,
+};
+
+export function getDefaultInflationRate(currency: CurrencyCode): number {
+  return CURRENCY_DEFAULT_INFLATION[currency] ?? 3.5;
+}
+
 export function getRecommendedDiscountRate(
   country: CountryCode,
   templateType: ProjectTemplateType

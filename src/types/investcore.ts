@@ -90,6 +90,7 @@ export interface InvestmentProject {
   loanTermMonths?: number; // Plazo del préstamo en meses (default 180)
   loanGraceMonths?: number; // Meses de gracia de capital (solo intereses)
   fixedMonthlyCosts?: number; // Gastos fijos mensuales operativos (sin deuda ni costos variables)
+  adjustFixedCostsForInflation?: boolean; // Escalar gastos fijos anualmente por inflación desde Año 2
   variableMarginRatio?: number; // Margen de contribución neto 0..1 (for Break-even)
   commercialVariableCostPercent?: number; // Gastos variables comerciales sobre ventas % (POS, comisiones, delivery)
   productMix?: ProductMixItem[]; // Operating business product mix
