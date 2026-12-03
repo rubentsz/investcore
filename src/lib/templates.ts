@@ -584,7 +584,7 @@ export function generateCashflowPeriods(
         plannedOutflow: roundForCurrency(totalOutflow, currency),
         actualInflow: null,
         actualOutflow: null,
-        isCapex: m <= months - 1,
+        isCapex: true,
         status: "open",
         notes:
           m > months - deliveryMonths
@@ -595,11 +595,21 @@ export function generateCashflowPeriods(
       });
     }
 
+    // Peak equity required = deepest cumulative cash deficit across land + construction net of presales
+    let runningCum = 0;
+    let peakDeficit = p.landCost;
+    for (const per of periods) {
+      runningCum += per.plannedInflow - per.plannedOutflow;
+      if (-runningCum > peakDeficit) {
+        peakDeficit = -runningCum;
+      }
+    }
+
     const totalCost = p.landCost + totalConstruction;
     return {
       periods,
       propertyValue: roundForCurrency(totalCost, currency),
-      equityInvested: roundForCurrency(totalCost * 0.65, currency),
+      equityInvested: roundForCurrency(peakDeficit, currency),
     };
   }
 
@@ -1275,6 +1285,33 @@ export function reprojectOpenPeriodsForEdit(
     };
   }
 
+  const prevDebtSchedule =
+    project.debtAmount && project.debtAmount > 0
+      ? calculateDebtAmortization(
+          project.debtAmount,
+          project.loanRateAnnual ??
+            Number(project.templateParams.annualLoanRate ?? 7.5),
+          Math.max(
+            1,
+            Math.round(
+              project.loanTermMonths ??
+                Number(project.templateParams.loanTermMonths ?? 180)
+            )
+          ),
+          months,
+          Math.max(
+            0,
+            Math.round(
+              project.loanGraceMonths ??
+                Number(project.templateParams.loanGraceMonths ?? 0)
+            )
+          )
+        )
+      : null;
+  const exitDebtBalanceDelta =
+    (prevDebtSchedule?.remainingBalanceAtHorizon ?? 0) -
+    (debtSchedule?.remainingBalanceAtHorizon ?? 0);
+
   if (project.templateType === "rental_property") {
     const prevGrowth = Number(project.templateParams.monthlyGrowthPercent ?? 0);
     const commVarRatio =
@@ -1290,12 +1327,16 @@ export function reprojectOpenPeriodsForEdit(
       const prevFactor = Math.pow(1 + prevGrowth / 100, m - 1);
       const nextFactor = Math.pow(1 + updates.monthlyGrowthPercent / 100, m - 1);
       const scale = prevFactor > 0 ? nextFactor / prevFactor : 1;
-      const nextInflow = period.plannedInflow * scale;
+      const baseInflow = period.plannedInflow * scale;
+      const nextInflow =
+        m === months && includeExitSale
+          ? Math.max(0, baseInflow + exitDebtBalanceDelta)
+          : baseInflow;
       const periodFixedOpex = updates.fixedMonthlyCosts * getOpexEscalator(m);
       const periodDebt = debtSchedule?.rows[m - 1]?.payment ?? 0;
       const operatingRev =
         m === months && includeExitSale
-          ? (project.periods[Math.max(1, m - 1)]?.plannedInflow ?? nextInflow) * scale
+          ? (project.periods[Math.max(1, m - 1)]?.plannedInflow ?? baseInflow) * scale
           : nextInflow;
       const outflow =
         operatingRev * commVarRatio + periodFixedOpex + periodDebt;
@@ -1343,7 +1384,11 @@ export function reprojectOpenPeriodsForEdit(
       const prevFactor = Math.pow(1 + prevGrowth / 100, m - 1);
       const nextFactor = Math.pow(1 + updates.monthlyGrowthPercent / 100, m - 1);
       const scale = prevFactor > 0 ? nextFactor / prevFactor : 1;
-      const nextInflow = period.plannedInflow * scale;
+      const baseInflow = period.plannedInflow * scale;
+      const nextInflow =
+        m === months && includeExitSale
+          ? Math.max(0, baseInflow + exitDebtBalanceDelta)
+          : baseInflow;
       const operatingRev =
         m === months && includeExitSale
           ? adrNightly > 0
@@ -1352,7 +1397,7 @@ export function reprojectOpenPeriodsForEdit(
               (Math.min(100, Math.max(0, occupancyPct)) / 100) *
               Math.pow(1 + annualApprec / 100, yearIndex) *
               scale
-            : (project.periods[Math.max(1, m - 1)]?.plannedInflow ?? nextInflow) *
+            : (project.periods[Math.max(1, m - 1)]?.plannedInflow ?? baseInflow) *
               scale
           : nextInflow;
       const periodFixedOpex = updates.fixedMonthlyCosts * getOpexEscalator(m);

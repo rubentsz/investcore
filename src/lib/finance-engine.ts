@@ -788,56 +788,58 @@ export function evaluateProject(project: InvestmentProject): ProjectEvaluation {
   let dscrMin: number | null = null;
   let dscrAvg: number | null = null;
 
-  if (project.debtAmount && project.debtAmount > EPSILON) {
-    const loanRate =
-      project.loanRateAnnual ?? Number(project.templateParams.annualLoanRate ?? 7.5);
-    const loanTerm =
-      project.loanTermMonths ?? Number(project.templateParams.loanTermMonths ?? 180);
-    const loanGrace =
-      project.loanGraceMonths ?? Number(project.templateParams.loanGraceMonths ?? 0);
-    const debtSched = calculateDebtAmortization(
-      project.debtAmount,
-      loanRate,
-      loanTerm,
-      operatingMonths,
-      loanGrace
-    );
+  const activeDebtSched =
+    project.debtAmount && project.debtAmount > EPSILON
+      ? calculateDebtAmortization(
+          project.debtAmount,
+          project.loanRateAnnual ??
+            Number(project.templateParams.annualLoanRate ?? 7.5),
+          project.loanTermMonths ??
+            Number(project.templateParams.loanTermMonths ?? 180),
+          operatingMonths,
+          project.loanGraceMonths ??
+            Number(project.templateParams.loanGraceMonths ?? 0)
+        )
+      : null;
 
-    if (debtSched) {
-      const unleveredRaw = rawForecastSeries.map((cf, idx) => {
-        if (idx === 0) {
-          return cf - project.debtAmount!;
-        }
-        const debtRow = debtSched.rows[idx - 1];
-        const payment = debtRow ? debtRow.payment : 0;
-        let adjusted = cf + payment;
-        if (idx === rawForecastSeries.length - 1) {
-          // If exit sale already deducted remaining debt, add it back for unlevered comparison
-          const includeExit =
-            project.templateType === "fix_and_flip" ||
-            Number(project.templateParams.includeExitSale ?? 1) === 1;
-          if (includeExit) {
-            adjusted += debtSched.remainingBalanceAtHorizon;
-          }
-        }
-        return adjusted;
-      });
+  if (project.debtAmount && project.debtAmount > EPSILON && activeDebtSched) {
+    const hasResidualExitDeductingDebt =
+      (project.templateType === "rental_property" ||
+        project.templateType === "short_term_rental") &&
+      Number(project.templateParams.includeExitSale ?? 1) === 1;
 
-      const unlevFinal = isAfterTax
-        ? applyLossCarryforwardTax(unleveredRaw, taxRate).afterTaxFlows
-        : unleveredRaw;
-      unleveredNPV = calculateNPV(unlevFinal, monthlyDiscountRate);
-      const uIrrM = calculateIRR(unlevFinal);
-      unleveredIRRAnnual = uIrrM !== null ? monthlyToAnnualRate(uIrrM) : null;
+    const unleveredRaw = rawForecastSeries.map((cf, idx) => {
+      if (idx === 0) {
+        return cf - project.debtAmount!;
+      }
+      const debtRow = activeDebtSched.rows[idx - 1];
+      const payment = debtRow ? debtRow.payment : 0;
+      let adjusted = cf + payment;
+      if (idx === rawForecastSeries.length - 1 && hasResidualExitDeductingDebt) {
+        // Exit sale deducted remaining debt; add it back for unlevered comparison
+        adjusted += activeDebtSched.remainingBalanceAtHorizon;
+      }
+      return adjusted;
+    });
 
-      // DSCR = Operating EBITDA / Debt Service across non-exit operating months
+    const unlevFinal = isAfterTax
+      ? applyLossCarryforwardTax(unleveredRaw, taxRate).afterTaxFlows
+      : unleveredRaw;
+    unleveredNPV = calculateNPV(unlevFinal, monthlyDiscountRate);
+    const uIrrM = calculateIRR(unlevFinal);
+    unleveredIRRAnnual = uIrrM !== null ? monthlyToAnnualRate(uIrrM) : null;
+
+    // DSCR = Operating EBITDA / Debt Service across operating (non-capex, non-exit) months
+    // Fix & Flip uses a bullet bridge loan repaid at property sale rather than monthly operating cash flow
+    if (project.templateType !== "fix_and_flip") {
       const dscrValues: number[] = [];
-      const lastOpIdx =
-        project.templateType === "fix_and_flip"
-          ? rawForecastSeries.length - 1
-          : rawForecastSeries.length - 2;
+      const lastOpIdx = hasResidualExitDeductingDebt
+        ? rawForecastSeries.length - 2
+        : rawForecastSeries.length - 1;
       for (let idx = 1; idx <= Math.max(1, lastOpIdx); idx++) {
-        const debtRow = debtSched.rows[idx - 1];
+        const periodInfo = evaluatedPeriods[idx];
+        if (periodInfo?.isCapex) continue;
+        const debtRow = activeDebtSched.rows[idx - 1];
         if (!debtRow || debtRow.payment <= EPSILON) continue;
         const ebitdaPeriod = rawForecastSeries[idx] + debtRow.payment;
         dscrValues.push(ebitdaPeriod / debtRow.payment);
@@ -884,22 +886,34 @@ export function evaluateProject(project: InvestmentProject): ProjectEvaluation {
     project.templateType === "short_term_rental"
   ) {
     const operatingPeriods = evaluatedPeriods.filter((p) => p.periodIndex > 0);
+    const hasExitBalloon =
+      Number(project.templateParams.includeExitSale ?? 1) === 1;
     const sampleCount = Math.min(
       12,
-      Math.max(1, operatingPeriods.length - (operatingPeriods.length > 12 ? 1 : 0))
+      Math.max(
+        1,
+        operatingPeriods.length -
+          (hasExitBalloon && operatingPeriods.length <= 12 && operatingPeriods.length > 1
+            ? 1
+            : 0)
+      )
     );
     const sampleMonths = operatingPeriods.slice(0, sampleCount);
     if (sampleMonths.length > 0) {
-      const avgMonthlyNet =
+      const avgMonthlyPreTaxCashflow =
         sampleMonths.reduce(
           (s, p) => s + p.effectiveForecastNet + p.estimatedTax,
           0
         ) / sampleMonths.length;
-      const monthlyDebtService = Number(
-        project.templateParams.monthlyDebtService ?? 0
-      );
-      noiAnnual = (avgMonthlyNet + monthlyDebtService) * 12;
-      const annualPreTaxCashflow = avgMonthlyNet * 12;
+      const avgSampleDebtPayment = activeDebtSched
+        ? sampleMonths.reduce(
+            (s, p) => s + (activeDebtSched.rows[p.periodIndex - 1]?.payment ?? 0),
+            0
+          ) / sampleMonths.length
+        : Number(project.templateParams.monthlyDebtService ?? 0);
+
+      noiAnnual = (avgMonthlyPreTaxCashflow + avgSampleDebtPayment) * 12;
+      const annualPreTaxCashflow = avgMonthlyPreTaxCashflow * 12;
 
       const propertyVal =
         project.propertyValue && project.propertyValue > 0
@@ -932,9 +946,17 @@ export function evaluateProject(project: InvestmentProject): ProjectEvaluation {
     ltv = calculateLTV(project.debtAmount, project.propertyValue);
   }
 
+  const commercialVarPct = Math.max(
+    0,
+    Math.min(80, project.commercialVariableCostPercent ?? 0)
+  );
   const effectiveMarginRatio =
     project.productMix && project.productMix.length > 0
-      ? calculateProductMixSummary(project.productMix).weightedMarginRatio
+      ? Math.max(
+          0.01,
+          calculateProductMixSummary(project.productMix).weightedMarginRatio -
+            commercialVarPct / 100
+        )
       : project.variableMarginRatio;
 
   if (
@@ -1282,25 +1304,26 @@ export function calculateAlternativeBenchmark(
 
   let benchmarkBalance = 0;
   let totalEquityPutIn = 0;
-  let projectCumulativeDistributions = 0;
+  let projectWealthCompounded = 0;
   const series: BenchmarkSeriesPoint[] = [];
 
   for (const p of ev.periods) {
     const cf = p.effectiveForecastNet;
     if (p.periodIndex > 0) {
       benchmarkBalance *= 1 + rBenchMonthly;
+      projectWealthCompounded *= 1 + rBenchMonthly;
     }
     if (cf < 0) {
       const contribution = Math.abs(cf);
       benchmarkBalance += contribution;
       totalEquityPutIn += contribution;
     } else {
-      projectCumulativeDistributions += cf;
+      projectWealthCompounded += cf;
     }
 
-    // Net wealth gained over zero (cumulative net value):
-    // Project wealth = cumulative distributions - equity put in + remaining equity basis = cumulativeNet + totalEquityPutIn
-    const projectWealth = projectCumulativeDistributions;
+    // Fair apples-to-apples terminal wealth comparison:
+    // Both equity calls (benchmark) and received project distributions compound at the passive rate.
+    const projectWealth = projectWealthCompounded;
     const benchmarkWealth = benchmarkBalance;
 
     series.push({
@@ -1413,87 +1436,59 @@ function evSeriesFromEvaluation(ev: ProjectEvaluation): number[] {
 /**
  * Computes conserved Sankey money flows for a chosen temporal slice
  * (Month 0 Startup, Year 1, Regime Year 2, or Total Horizon).
+ * Sources its cost breakdown directly from calculateDetailedFinancialProjection
+ * so Sankey and the Detailed Financial Projection reconcile 100% to the cent.
  */
 export function calculateSankeyFlows(
   project: InvestmentProject,
   evaluation: ProjectEvaluation,
   cut: SankeyCutKey
 ): SankeyFlowData {
-  const periods = evaluation.periods;
+  const projection = calculateDetailedFinancialProjection(project, evaluation);
+  const rows = projection.monthlyRows;
 
-  let slice: PeriodEvaluation[];
+  let slice: FinancialStatementPeriodRow[];
   let cutLabel: string;
 
   if (cut === "m0") {
-    slice = periods.filter((p) => p.periodIndex === 0);
+    slice = rows.filter((r) => r.periodStart === 0);
     cutLabel = "Arranque — Inversión Inicial (Mes 0)";
   } else if (cut === "y1") {
-    slice = periods.filter((p) => p.periodIndex >= 1 && p.periodIndex <= 12);
+    slice = rows.filter((r) => r.periodStart >= 1 && r.periodStart <= 12);
     cutLabel = "Año 1 (Meses 1–12)";
   } else if (cut === "regime") {
-    const y2 = periods.filter(
-      (p) => p.periodIndex >= 13 && p.periodIndex <= 24
-    );
+    const y2 = rows.filter((r) => r.periodStart >= 13 && r.periodStart <= 24);
     slice =
       y2.length > 0
         ? y2
-        : periods.filter((p) => p.periodIndex >= 1 && p.periodIndex <= 12);
+        : rows.filter((r) => r.periodStart >= 1 && r.periodStart <= 12);
     cutLabel =
       y2.length > 0
         ? "Año 2 — Operación en Régimen (Meses 13–24)"
         : "Período Operativo (Meses 1–12)";
   } else {
-    slice = periods;
-    cutLabel = `Horizonte Completo (${periods.length} períodos)`;
+    slice = rows;
+    cutLabel = `Horizonte Completo (${rows.length} períodos)`;
   }
 
   let totalInflow = 0;
   let totalCapexOut = 0;
-  let totalOpOut = 0;
+  let varCostShare = 0;
+  let fixedShare = 0;
+  let debtServiceSlice = 0;
   let totalTax = 0;
 
-  for (const p of slice) {
-    const effIn = p.actualInflow ?? p.plannedInflow;
-    const effOut = p.actualOutflow ?? p.plannedOutflow;
-    totalInflow += effIn;
-    totalTax += p.estimatedTax;
-    if (p.isCapex || p.periodIndex === 0) {
-      totalCapexOut += effOut;
-    } else {
-      totalOpOut += effOut;
-    }
+  for (const r of slice) {
+    totalInflow += r.revenue;
+    totalCapexOut += r.capex;
+    varCostShare += r.variableCosts + r.commercialVariableCosts;
+    fixedShare += r.fixedOpex;
+    debtServiceSlice += r.debtInterest + r.debtPrincipal;
+    totalTax += r.incomeTax;
   }
 
-  // Estimate debt service inside this slice if debt exists
-  let debtServiceSlice = 0;
-  if (project.debtAmount && project.debtAmount > 0 && cut !== "m0") {
-    const sched = calculateDebtAmortization(
-      project.debtAmount,
-      project.loanRateAnnual ?? 7.5,
-      project.loanTermMonths ?? 180,
-      Math.max(1, periods.length - 1),
-      project.loanGraceMonths ?? 0
-    );
-    if (sched) {
-      for (const p of slice) {
-        if (p.periodIndex > 0) {
-          debtServiceSlice += sched.rows[p.periodIndex - 1]?.payment ?? 0;
-        }
-      }
-    }
-  }
-
-  const opOutExDebt = Math.max(0, totalOpOut - debtServiceSlice);
-  const fixedShare = project.fixedMonthlyCosts
-    ? Math.min(
-        opOutExDebt,
-        Math.max(0, project.fixedMonthlyCosts - (debtServiceSlice / Math.max(1, slice.length))) *
-          slice.filter((p) => p.periodIndex > 0 && !p.isCapex).length
-      )
-    : opOutExDebt * 0.45;
-  const varCostShare = Math.max(0, opOutExDebt - fixedShare);
-
-  const totalOutflow = totalCapexOut + totalOpOut + totalTax;
+  const totalOutflow =
+    totalCapexOut + varCostShare + fixedShare + debtServiceSlice + totalTax;
   const netFlow = totalInflow - totalOutflow;
 
   // Build Sources (always positive amounts summing to totalPool)
@@ -2283,22 +2278,25 @@ export function calculateDetailedFinancialProjection(
     variableCostRatio =
       calculateProductMixSummary(project.productMix).weightedVariableCostPercent /
       100;
+  } else if (project.templateType === "rental_property") {
+    // Vacancy already reduces effective rent inflow; rental outflows are fixed OPEX + debt
+    variableCostRatio = 0;
   } else if (project.templateType === "short_term_rental") {
     variableCostRatio =
       Math.max(0, Math.min(90, Number(project.templateParams.platformFeePercent ?? 18))) /
       100;
-  } else if (
-    project.variableMarginRatio !== undefined &&
-    project.variableMarginRatio > 0 &&
-    project.variableMarginRatio < 1
-  ) {
-    variableCostRatio = 1 - project.variableMarginRatio;
   } else if (project.templateType === "real_estate_dev") {
     variableCostRatio =
       Math.max(
         0,
         Math.min(50, Number(project.templateParams.commercialExpensePercent ?? 4))
       ) / 100;
+  } else if (
+    project.variableMarginRatio !== undefined &&
+    project.variableMarginRatio > 0 &&
+    project.variableMarginRatio < 1
+  ) {
+    variableCostRatio = 1 - project.variableMarginRatio;
   }
 
   const commercialVarRatio =
@@ -2319,10 +2317,14 @@ export function calculateDetailedFinancialProjection(
       ? ev.capexPlanned / 120
       : 0;
 
+  const strHasExitSale =
+    project.templateType === "short_term_rental" &&
+    Number(project.templateParams.includeExitSale ?? 1) === 1;
+
   let hasVariableCosts = false;
   let hasCommercialVariableCosts = false;
 
-  const monthlyRows: FinancialStatementPeriodRow[] = ev.periods.map((p) => {
+  const monthlyRows: FinancialStatementPeriodRow[] = ev.periods.map((p, idx) => {
     const rawIn = p.actualInflow ?? p.plannedInflow;
     const rawOut = p.actualOutflow ?? p.plannedOutflow;
     const isInitial = p.periodIndex === 0;
@@ -2371,25 +2373,46 @@ export function calculateDetailedFinancialProjection(
       };
     }
 
-    const capex = p.isCapex ? Math.max(0, rawOut - debtService) : 0;
-    const operatingOutflow = p.isCapex
-      ? 0
-      : Math.max(0, rawOut - debtService);
+    const nonDebtOutflow = Math.max(0, rawOut - debtService);
+    let capex = 0;
+    let estimatedVarCost = 0;
+    let estimatedCommercialVar = 0;
+    let fixedOpex = 0;
 
-    const estimatedVarCost = Math.min(
-      operatingOutflow,
-      Math.max(0, rawIn * variableCostRatio)
-    );
-    if (estimatedVarCost > EPSILON) hasVariableCosts = true;
+    if (project.templateType === "real_estate_dev") {
+      // Development outflows = commercial sales commissions (% of inflow) + construction CAPEX
+      estimatedVarCost = Math.min(
+        nonDebtOutflow,
+        Math.max(0, rawIn * variableCostRatio)
+      );
+      if (estimatedVarCost > EPSILON) hasVariableCosts = true;
+      capex = Math.max(0, nonDebtOutflow - estimatedVarCost);
+      fixedOpex = 0;
+    } else if (p.isCapex) {
+      capex = nonDebtOutflow;
+    } else {
+      const isStrExitMonth = strHasExitSale && idx === ev.periods.length - 1;
+      const operatingRevenueForVar =
+        isStrExitMonth && idx > 1
+          ? (ev.periods[idx - 1].actualInflow ?? ev.periods[idx - 1].plannedInflow)
+          : rawIn;
 
-    const remainingAfterCogs = Math.max(0, operatingOutflow - estimatedVarCost);
-    const estimatedCommercialVar = Math.min(
-      remainingAfterCogs,
-      Math.max(0, rawIn * commercialVarRatio)
-    );
-    if (estimatedCommercialVar > EPSILON) hasCommercialVariableCosts = true;
+      estimatedVarCost = Math.min(
+        nonDebtOutflow,
+        Math.max(0, operatingRevenueForVar * variableCostRatio)
+      );
+      if (estimatedVarCost > EPSILON) hasVariableCosts = true;
 
-    const fixedOpex = Math.max(0, remainingAfterCogs - estimatedCommercialVar);
+      const remainingAfterCogs = Math.max(0, nonDebtOutflow - estimatedVarCost);
+      estimatedCommercialVar = Math.min(
+        remainingAfterCogs,
+        Math.max(0, operatingRevenueForVar * commercialVarRatio)
+      );
+      if (estimatedCommercialVar > EPSILON) hasCommercialVariableCosts = true;
+
+      fixedOpex = Math.max(0, remainingAfterCogs - estimatedCommercialVar);
+    }
+
     const grossMargin = rawIn - estimatedVarCost;
     const contributionMargin = grossMargin - estimatedCommercialVar;
     const ebitda = contributionMargin - fixedOpex;
