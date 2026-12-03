@@ -1552,6 +1552,94 @@ export function reprojectOpenPeriodsForEdit(
     };
   }
 
+  if (project.templateType === "real_estate_dev") {
+    const isBarter = project.templateParams.landPaymentMode === "barter_m2";
+    const upfrontLandCash = isBarter
+      ? Math.max(0, Number(project.templateParams.landBarterUpfrontCost ?? 0))
+      : Math.max(0, Number(project.templateParams.landCost ?? 0));
+    const totalConstruction =
+      Number(project.templateParams.constructionCostPerM2 ?? 0) *
+      Number(project.templateParams.sellableAreaM2 ?? 0);
+    const curve = (String(
+      project.templateParams.disbursementCurve ?? "curva_s"
+    ) as DisbursementCurve);
+    const weights = buildDisbursementWeights(months, curve);
+    const commPct = Math.max(
+      0,
+      Number(project.templateParams.commercialExpensePercent ?? 4)
+    );
+    const prevGrowth = Number(project.templateParams.monthlyGrowthPercent ?? 0);
+    const newDebt = Math.max(0, updates.debtAmount);
+    const equityUpfront = Math.max(0, upfrontLandCash - newDebt);
+    let escrowRemaining = Math.max(0, newDebt - upfrontLandCash);
+
+    const periods = project.periods.map((period) => {
+      if (period.periodIndex === 0) {
+        if (period.status === "closed") {
+          return {
+            ...period,
+            loanDisbursement:
+              newDebt > 0
+                ? roundForCurrency(newDebt, project.currency)
+                : undefined,
+          };
+        }
+        return {
+          ...period,
+          plannedOutflow: roundForCurrency(equityUpfront, project.currency),
+          loanDisbursement:
+            newDebt > 0
+              ? roundForCurrency(newDebt, project.currency)
+              : undefined,
+        };
+      }
+
+      const m = period.periodIndex;
+      const constructionDraw =
+        totalConstruction > 0 ? totalConstruction * (weights[m - 1] ?? 0) : 0;
+      const escrowUsed = Math.min(escrowRemaining, constructionDraw);
+      escrowRemaining = Math.max(0, escrowRemaining - escrowUsed);
+
+      if (period.status === "closed") {
+        return {
+          ...period,
+          escrowCapexUsed:
+            escrowUsed > 0
+              ? roundForCurrency(escrowUsed, project.currency)
+              : undefined,
+        };
+      }
+
+      const prevFactor = Math.pow(1 + prevGrowth / 100, m - 1);
+      const nextFactor = Math.pow(1 + updates.monthlyGrowthPercent / 100, m - 1);
+      const scale = prevFactor > 0 ? nextFactor / prevFactor : 1;
+      const nextInflow = period.plannedInflow * scale;
+      const commercialCost = nextInflow * (commPct / 100);
+      const equityConstructionDraw = Math.max(0, constructionDraw - escrowUsed);
+      const periodDebt = debtSchedule?.rows[m - 1]?.payment ?? 0;
+      const deliveryPayoff =
+        m === months ? (debtSchedule?.remainingBalanceAtHorizon ?? 0) : 0;
+      const outflow =
+        equityConstructionDraw + commercialCost + periodDebt + deliveryPayoff;
+
+      return {
+        ...period,
+        plannedInflow: roundForCurrency(nextInflow, project.currency),
+        plannedOutflow: roundForCurrency(outflow, project.currency),
+        escrowCapexUsed:
+          escrowUsed > 0
+            ? roundForCurrency(escrowUsed, project.currency)
+            : undefined,
+      };
+    });
+
+    return {
+      periods,
+      variableMarginRatio: project.variableMarginRatio,
+      monthlyDebtService: roundForCurrency(monthlyDebtService, project.currency),
+    };
+  }
+
   // Generic reprojection for other templates when monthlyGrowthPercent is edited
   const prevGrowth = Number(project.templateParams.monthlyGrowthPercent ?? 0);
   const periods = project.periods.map((period) => {

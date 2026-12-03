@@ -297,10 +297,18 @@ export function exportProjectExcelWorkbook(
       "Flujo de Caja Acumulado (Socio)",
       ...projCols.map((c) => round(c.cumulativeCashFlow)),
     ],
+    ...(proj.hasLoanEscrow
+      ? [
+          [
+            "Saldo Remanente del Préstamo (Sin Gastar)",
+            ...projCols.map((c) => round(c.remainingLoanEscrow)),
+          ],
+        ]
+      : []),
     ...(proj.hasDebt
       ? [
           [
-            "Efectivo Disponible en Caja",
+            "Efectivo Disponible en Caja (Tesorería)",
             ...projCols.map((c) => round(c.availableCashBalance)),
           ],
         ]

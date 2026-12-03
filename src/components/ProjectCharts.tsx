@@ -42,6 +42,7 @@ interface ChartPoint {
   plannedCumulative: number;
   forecastCumulative: number;
   actualCumulative: number | null;
+  remainingLoanEscrow: number;
   availableCashBalance: number;
 }
 
@@ -62,6 +63,8 @@ export function ProjectCharts({
     "split"
   );
   const hasDebt = Boolean(project.debtAmount && project.debtAmount > 0);
+  const hasLoanEscrow =
+    hasDebt && (evaluation.periods[0]?.remainingLoanEscrow ?? 0) > 0.01;
 
   const data = useMemo<ChartPoint[]>(() => {
     const conv = (v: number) =>
@@ -76,6 +79,7 @@ export function ProjectCharts({
       forecastCumulative: conv(p.forecastCumulative),
       actualCumulative:
         p.actualCumulative !== null ? conv(p.actualCumulative) : null,
+      remainingLoanEscrow: conv(p.remainingLoanEscrow),
       availableCashBalance: conv(p.availableCashBalance),
     }));
   }, [evaluation.periods, project.currency, displayCurrency, exchangeRates]);
@@ -321,11 +325,22 @@ export function ProjectCharts({
                       dot={{ r: 2.5, fill: "#2563EB", strokeWidth: 0 }}
                       activeDot={{ r: 4.5 }}
                     />
+                    {hasLoanEscrow && (
+                      <Line
+                        type="monotone"
+                        dataKey="remainingLoanEscrow"
+                        name="Saldo Remanente del Préstamo"
+                        stroke="#6366F1"
+                        strokeWidth={1.75}
+                        strokeDasharray="4 3"
+                        dot={false}
+                      />
+                    )}
                     {hasDebt && (
                       <Line
                         type="monotone"
                         dataKey="availableCashBalance"
-                        name="Caja Disponible (Préstamo + Flujos)"
+                        name="Caja Disponible (Tesorería)"
                         stroke="#0284C7"
                         strokeWidth={2.25}
                         dot={{ r: 2.5, fill: "#0284C7", strokeWidth: 0 }}

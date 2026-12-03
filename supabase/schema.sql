@@ -60,6 +60,8 @@ create table if not exists public.cashflow_periods (
   is_capex boolean not null default false,
   status text not null default 'open' check (status in ('open', 'closed')),
   notes text not null default '',
+  loan_disbursement numeric(18, 2) not null default 0,
+  escrow_capex_used numeric(18, 2) not null default 0,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   unique (project_id, period_index)

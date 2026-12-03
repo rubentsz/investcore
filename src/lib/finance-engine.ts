@@ -637,14 +637,82 @@ export function evaluateProject(project: InvestmentProject): ProjectEvaluation {
   let forecastTotalInflow = 0;
   let forecastTotalOutflow = 0;
 
-  const totalEscrowCapex = sortedPeriods.reduce(
-    (sum, per) => sum + Math.max(0, per.escrowCapexUsed ?? 0),
-    0
-  );
   const m0LoanDisbursement =
     sortedPeriods[0]?.loanDisbursement ??
     (project.debtAmount && project.debtAmount > EPSILON ? project.debtAmount : 0);
   const hasProjectDebt = m0LoanDisbursement > EPSILON;
+
+  // Compute per-period escrowCapexUsed, with deterministic reconstruction from templateParams
+  // when periods were loaded from DB/share links without explicit escrowCapexUsed fields.
+  const rawEscrowTotal = sortedPeriods.reduce(
+    (sum, per) => sum + Math.max(0, per.escrowCapexUsed ?? 0),
+    0
+  );
+  const resolvedEscrowByIndex = new Array<number>(sortedPeriods.length).fill(0);
+
+  if (rawEscrowTotal > EPSILON) {
+    for (let i = 1; i < sortedPeriods.length; i++) {
+      resolvedEscrowByIndex[i] = Math.max(0, sortedPeriods[i].escrowCapexUsed ?? 0);
+    }
+  } else if (hasProjectDebt && sortedPeriods.length > 1) {
+    const opMonths = sortedPeriods.length - 1;
+    if (project.templateType === "real_estate_dev") {
+      const upfrontLand =
+        project.templateParams.landPaymentMode === "barter_m2"
+          ? Number(project.templateParams.landBarterUpfrontCost ?? 0)
+          : Number(project.templateParams.landCost ?? 0);
+      const totalConstruction =
+        Number(project.templateParams.constructionCostPerM2 ?? 0) *
+        Number(project.templateParams.sellableAreaM2 ?? 0);
+      let escrowRem = Math.max(
+        0,
+        Math.min(totalConstruction, m0LoanDisbursement - upfrontLand)
+      );
+      if (escrowRem > EPSILON && totalConstruction > EPSILON) {
+        const curve = String(project.templateParams.disbursementCurve ?? "curva_s");
+        const weights: number[] = [];
+        let wSum = 0;
+        for (let m = 1; m <= opMonths; m++) {
+          const x = m / opMonths;
+          let w = 1;
+          if (curve === "acelerada") {
+            w = 1.6 - 0.9 * x;
+          } else if (curve !== "uniforme") {
+            const bell = Math.sin(Math.PI * ((m - 0.5) / opMonths));
+            w = 0.25 + bell * bell;
+          }
+          weights.push(w);
+          wSum += w;
+        }
+        for (let m = 1; m <= opMonths; m++) {
+          const draw = totalConstruction * (weights[m - 1] / Math.max(EPSILON, wSum));
+          const used = Math.min(escrowRem, draw);
+          resolvedEscrowByIndex[m] = used;
+          escrowRem = Math.max(0, escrowRem - used);
+        }
+      }
+    } else if (project.templateType === "fix_and_flip") {
+      const purchase = Number(project.templateParams.purchasePrice ?? 0);
+      const closingPct = Number(project.templateParams.closingCostsPercent ?? 0);
+      const upfrontPurchase = purchase * (1 + closingPct / 100);
+      const renoBudget = Number(project.templateParams.renovationBudget ?? 0);
+      const contingencyPct = Number(project.templateParams.contingencyPercent ?? 0);
+      const totalReno = renoBudget * (1 + contingencyPct / 100);
+      let escrowRem = Math.max(
+        0,
+        Math.min(totalReno, m0LoanDisbursement - upfrontPurchase)
+      );
+      const renoMonths = Math.max(1, opMonths - 2);
+      const monthlyReno = totalReno / renoMonths;
+      for (let m = 1; m <= Math.min(renoMonths, opMonths); m++) {
+        const used = Math.min(escrowRem, monthlyReno);
+        resolvedEscrowByIndex[m] = used;
+        escrowRem = Math.max(0, escrowRem - used);
+      }
+    }
+  }
+
+  const totalEscrowCapex = resolvedEscrowByIndex.reduce((s, v) => s + v, 0);
   const initialCashReserve = hasProjectDebt
     ? project.templateType === "operating_business"
       ? Math.max(
@@ -656,6 +724,7 @@ export function evaluateProject(project: InvestmentProject): ProjectEvaluation {
     : 0;
 
   let runningAvailableCash = 0;
+  let runningLoanEscrow = 0;
 
   for (let i = 0; i < periodMeta.length; i++) {
     const m = periodMeta[i];
@@ -668,16 +737,18 @@ export function evaluateProject(project: InvestmentProject): ProjectEvaluation {
       i === 0
         ? m0LoanDisbursement
         : Math.max(0, p.loanDisbursement ?? 0);
-    const escrowUsed = i === 0 ? 0 : Math.max(0, p.escrowCapexUsed ?? 0);
+    const escrowUsed = i === 0 ? 0 : resolvedEscrowByIndex[i];
 
     plannedCumulative += plannedNet;
     forecastCumulative += effectiveForecastNet;
 
     if (i === 0) {
+      runningLoanEscrow = initialCashReserve;
       runningAvailableCash = hasProjectDebt
         ? initialCashReserve
         : forecastCumulative;
     } else {
+      runningLoanEscrow = Math.max(0, runningLoanEscrow - escrowUsed);
       runningAvailableCash += effectiveForecastNet - escrowUsed;
     }
 
@@ -743,6 +814,7 @@ export function evaluateProject(project: InvestmentProject): ProjectEvaluation {
       forecastCumulative,
       loanDisbursement: loanDisb,
       escrowCapexUsed: escrowUsed,
+      remainingLoanEscrow: runningLoanEscrow,
       availableCashBalance: runningAvailableCash,
       varianceAmount,
       variancePct,
@@ -2465,6 +2537,7 @@ export function calculateDetailedFinancialProjection(
         freeCashFlowProject: fcfProject,
         freeCashFlowEquity: fcfe,
         cumulativeCashFlow: p.forecastCumulative,
+        remainingLoanEscrow: p.remainingLoanEscrow,
         availableCashBalance: p.availableCashBalance,
         dscr: null,
         hasActuals: p.hasActuals,
@@ -2550,6 +2623,7 @@ export function calculateDetailedFinancialProjection(
       freeCashFlowProject: fcfProject,
       freeCashFlowEquity: fcfe,
       cumulativeCashFlow: p.forecastCumulative,
+      remainingLoanEscrow: p.remainingLoanEscrow,
       availableCashBalance: p.availableCashBalance,
       dscr,
       hasActuals: p.hasActuals,
@@ -2584,6 +2658,8 @@ export function calculateDetailedFinancialProjection(
     const freeCashFlowEquity = sum((r) => r.freeCashFlowEquity);
     const cumulativeCashFlow =
       rows.length > 0 ? rows[rows.length - 1].cumulativeCashFlow : 0;
+    const remainingLoanEscrow =
+      rows.length > 0 ? rows[rows.length - 1].remainingLoanEscrow : 0;
     const availableCashBalance =
       rows.length > 0 ? rows[rows.length - 1].availableCashBalance : 0;
     const totalDebtService = debtInterest + debtPrincipal;
@@ -2617,6 +2693,7 @@ export function calculateDetailedFinancialProjection(
       freeCashFlowProject,
       freeCashFlowEquity,
       cumulativeCashFlow,
+      remainingLoanEscrow,
       availableCashBalance,
       dscr,
       hasActuals: rows.some((r) => r.hasActuals),
@@ -2654,11 +2731,15 @@ export function calculateDetailedFinancialProjection(
     "Total"
   );
 
+  const hasLoanEscrow =
+    debtAmount > 0 && (monthlyRows[0]?.remainingLoanEscrow ?? 0) > EPSILON;
+
   return {
     monthlyRows,
     annualRows,
     totals,
     hasDebt: debtAmount > 0,
+    hasLoanEscrow,
     hasVariableCosts,
     hasCommercialVariableCosts,
   };

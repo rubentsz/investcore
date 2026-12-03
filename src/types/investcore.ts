@@ -220,6 +220,7 @@ export interface PeriodEvaluation {
   forecastCumulative: number;
   loanDisbursement: number;
   escrowCapexUsed: number;
+  remainingLoanEscrow: number;
   availableCashBalance: number;
   varianceAmount: number | null;
   variancePct: number | null;
@@ -469,6 +470,7 @@ export interface FinancialStatementPeriodRow {
   freeCashFlowProject: number; // Unlevered FCF (sin deuda)
   freeCashFlowEquity: number; // Levered FCFE (neto inversor)
   cumulativeCashFlow: number;
+  remainingLoanEscrow: number; // Saldo remanente del préstamo aún sin gastar en obra/CAPEX
   availableCashBalance: number; // Saldo de efectivo disponible en caja del proyecto
   dscr: number | null;
   hasActuals: boolean;
@@ -479,6 +481,7 @@ export interface DetailedFinancialProjection {
   annualRows: FinancialStatementPeriodRow[];
   totals: FinancialStatementPeriodRow;
   hasDebt: boolean;
+  hasLoanEscrow: boolean;
   hasVariableCosts: boolean;
   hasCommercialVariableCosts: boolean;
 }

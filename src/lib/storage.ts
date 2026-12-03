@@ -58,6 +58,8 @@ interface DbPeriodRow {
   is_capex: boolean;
   status: CashflowPeriod["status"];
   notes: string;
+  loan_disbursement?: number | null;
+  escrow_capex_used?: number | null;
 }
 
 function mapDbToProject(row: DbProjectRow): InvestmentProject {
@@ -133,6 +135,14 @@ function mapDbToProject(row: DbProjectRow): InvestmentProject {
         isCapex: Boolean(p.is_capex),
         status: p.status,
         notes: p.notes ?? "",
+        loanDisbursement:
+          p.loan_disbursement && Number(p.loan_disbursement) > 0
+            ? Number(p.loan_disbursement)
+            : undefined,
+        escrowCapexUsed:
+          p.escrow_capex_used && Number(p.escrow_capex_used) > 0
+            ? Number(p.escrow_capex_used)
+            : undefined,
       }))
       .toSorted((a, b) => a.periodIndex - b.periodIndex),
     createdAt: row.created_at,
@@ -237,7 +247,7 @@ export async function persistProjectUpsert(
     });
 
     if (project.periods.length > 0) {
-      await client.from("cashflow_periods").upsert(
+      const { error: periodErr } = await client.from("cashflow_periods").upsert(
         project.periods.map((p) => ({
           id: p.id,
           project_id: project.id,
@@ -250,8 +260,28 @@ export async function persistProjectUpsert(
           is_capex: p.isCapex,
           status: p.status,
           notes: p.notes,
+          loan_disbursement: p.loanDisbursement ?? 0,
+          escrow_capex_used: p.escrowCapexUsed ?? 0,
         }))
       );
+      if (periodErr) {
+        // Fallback if Supabase schema hasn't added loan_disbursement/escrow_capex_used yet
+        await client.from("cashflow_periods").upsert(
+          project.periods.map((p) => ({
+            id: p.id,
+            project_id: project.id,
+            period_index: p.periodIndex,
+            label: p.label,
+            planned_inflow: p.plannedInflow,
+            planned_outflow: p.plannedOutflow,
+            actual_inflow: p.actualInflow,
+            actual_outflow: p.actualOutflow,
+            is_capex: p.isCapex,
+            status: p.status,
+            notes: p.notes,
+          }))
+        );
+      }
     }
   } catch {
     // Local cache already saved; ignore transient network/RLS errors
@@ -546,17 +576,26 @@ export function encodeProjectToShareParam(project: InvestmentProject): string {
     pm: project.productMix,
     ct: project.capTable,
     tp: project.templateParams,
-    ps: project.periods.map((p) => [
-      p.periodIndex,
-      p.label,
-      Math.round(p.plannedInflow * 100) / 100,
-      Math.round(p.plannedOutflow * 100) / 100,
-      p.actualInflow !== null ? Math.round(p.actualInflow * 100) / 100 : null,
-      p.actualOutflow !== null ? Math.round(p.actualOutflow * 100) / 100 : null,
-      p.isCapex ? 1 : 0,
-      p.status === "closed" ? 1 : 0,
-      p.notes || "",
-    ]),
+    ps: project.periods.map((p) => {
+      const base: Array<number | string | null> = [
+        p.periodIndex,
+        p.label,
+        Math.round(p.plannedInflow * 100) / 100,
+        Math.round(p.plannedOutflow * 100) / 100,
+        p.actualInflow !== null ? Math.round(p.actualInflow * 100) / 100 : null,
+        p.actualOutflow !== null ? Math.round(p.actualOutflow * 100) / 100 : null,
+        p.isCapex ? 1 : 0,
+        p.status === "closed" ? 1 : 0,
+        p.notes || "",
+      ];
+      if ((p.loanDisbursement ?? 0) > 0 || (p.escrowCapexUsed ?? 0) > 0) {
+        base.push(
+          Math.round((p.loanDisbursement ?? 0) * 100) / 100,
+          Math.round((p.escrowCapexUsed ?? 0) * 100) / 100
+        );
+      }
+      return base;
+    }),
   };
 
   const json = JSON.stringify(compact);
@@ -632,6 +671,8 @@ export function decodeProjectFromShareParam(
           number,
           number,
           string,
+          number?,
+          number?,
         ]
       >;
     };
@@ -680,6 +721,12 @@ export function decodeProjectFromShareParam(
         isCapex: Boolean(row[6]),
         status: row[7] ? "closed" : "open",
         notes: row[8] ?? "",
+        loanDisbursement:
+          row[9] !== undefined && Number(row[9]) > 0 ? Number(row[9]) : undefined,
+        escrowCapexUsed:
+          row[10] !== undefined && Number(row[10]) > 0
+            ? Number(row[10])
+            : undefined,
       })),
       createdAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-01-01T00:00:00.000Z",

@@ -284,6 +284,19 @@ export function DetailedProjectionTable({
       signed: true,
       getValue: (r) => r.cumulativeCashFlow,
     },
+    ...(projection.hasLoanEscrow
+      ? [
+          {
+            id: "remainingLoanEscrow",
+            label: "Saldo Remanente del Préstamo (Sin Gastar)",
+            csvLabel: "Saldo Remanente del Préstamo (Sin Gastar)",
+            section: "cashflow" as const,
+            kind: "currency" as const,
+            isSubtotal: true,
+            getValue: (r: FinancialStatementPeriodRow) => r.remainingLoanEscrow,
+          },
+        ]
+      : []),
     ...(projection.hasDebt
       ? [
           {
@@ -341,6 +354,9 @@ export function DetailedProjectionTable({
       return raw >= 1.25
         ? "font-semibold text-[#10B981]"
         : "font-semibold text-[#EF4444]";
+    }
+    if (item.id === "remainingLoanEscrow") {
+      return "font-semibold text-indigo-600";
     }
     if (item.id === "availableCashBalance") {
       return raw >= 0
