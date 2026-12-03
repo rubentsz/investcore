@@ -216,11 +216,16 @@ function ProjectDetailContent() {
 
   const handleProductMixChange = (nextMix: ProductMixItem[]) => {
     const summary = calculateProductMixSummary(nextMix);
+    const commercialVarPct = project.commercialVariableCostPercent ?? 0;
+    const netContribRatio = Math.max(
+      0.01,
+      summary.weightedMarginRatio - commercialVarPct / 100
+    );
     setMixAppliedBanner(false);
     updateProject(project.id, (p) => ({
       ...p,
       productMix: nextMix,
-      variableMarginRatio: summary.weightedMarginRatio,
+      variableMarginRatio: netContribRatio,
       templateParams: {
         ...p.templateParams,
         variableCostPercent: summary.weightedVariableCostPercent,
@@ -231,26 +236,33 @@ function ProjectDetailContent() {
   const handleApplyMixToOpenPeriods = () => {
     const summary = calculateProductMixSummary(activeProductMix);
     const fixedCosts = project.fixedMonthlyCosts ?? 0;
-    const varCostRatio = summary.weightedVariableCostPercent / 100;
+    const commercialVarPct = project.commercialVariableCostPercent ?? 0;
+    const totalVarRatio =
+      (summary.weightedVariableCostPercent + commercialVarPct) / 100;
+    const netContribRatio = Math.max(
+      0.01,
+      summary.weightedMarginRatio - commercialVarPct / 100
+    );
+    const monthlyDebt = Number(project.templateParams.monthlyDebtService ?? 0);
 
     updateProject(project.id, (p) => ({
       ...p,
       productMix: activeProductMix,
-      variableMarginRatio: summary.weightedMarginRatio,
+      variableMarginRatio: netContribRatio,
       periods: p.periods.map((period) => {
         if (period.periodIndex === 0 || period.status === "closed") {
           return period;
         }
+        const rawOutflow =
+          period.plannedInflow * totalVarRatio + fixedCosts + monthlyDebt;
         const nextOutflow =
           p.currency === "PYG" || p.currency === "COP" || p.currency === "CLP"
-            ? Math.round(period.plannedInflow * varCostRatio + fixedCosts)
-            : Math.round(
-                (period.plannedInflow * varCostRatio + fixedCosts) * 100
-              ) / 100;
+            ? Math.round(rawOutflow)
+            : Math.round(rawOutflow * 100) / 100;
         return {
           ...period,
           plannedOutflow: nextOutflow,
-          notes: `Reproyectado con margen ponderado ${summary.weightedGrossMarginPercent.toFixed(1)}%`,
+          notes: `Reproyectado: margen bruto ${summary.weightedGrossMarginPercent.toFixed(1)}%${commercialVarPct > 0 ? ` · var. com. ${commercialVarPct.toFixed(1)}%` : ""}`,
         };
       }),
     }));

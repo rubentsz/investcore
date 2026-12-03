@@ -1427,6 +1427,23 @@ function OperatingBusinessFields({
   onChange: (k: string, v: number | string | ProductMixItem[]) => void;
   onSelectPreset: (presetId: BusinessSectorPreset) => void;
 }) {
+  const mixSummary = calculateProductMixSummary(params.productMix);
+  const commercialVarPct = Math.max(
+    0,
+    Math.min(80, params.commercialVariableCostPercent || 0)
+  );
+  const regimeRevenue = Math.max(0, params.initialMonthlyRevenue || 0);
+  const cogsAmount =
+    regimeRevenue * (mixSummary.weightedVariableCostPercent / 100);
+  const grossMarginAmount = regimeRevenue - cogsAmount;
+  const commercialVarAmount = regimeRevenue * (commercialVarPct / 100);
+  const contributionAmount = grossMarginAmount - commercialVarAmount;
+  const contributionPct =
+    regimeRevenue > 0 ? (contributionAmount / regimeRevenue) * 100 : 0;
+  const fixedOpex = Math.max(0, params.fixedMonthlyOpex || 0);
+  const ebitdaAmount = contributionAmount - fixedOpex;
+  const ebitdaPct = regimeRevenue > 0 ? (ebitdaAmount / regimeRevenue) * 100 : 0;
+
   return (
     <div className="space-y-5">
       {/* Sector Preset Pills */}
@@ -1456,85 +1473,232 @@ function OperatingBusinessFields({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <FieldInput
-          label={
-            <FinanceTerm
-              termKey="capex"
-              label={`CAPEX Inicial Equipamiento (${currency})`}
+      {/* Block 1: Initial Investment, Sales & Horizon */}
+      <div className="space-y-3">
+        <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+          A. Inversión Inicial, Ventas y Horizonte
+        </div>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <FieldInput
+            label={
+              <FinanceTerm
+                termKey="capex"
+                label={`CAPEX Inicial Equipamiento (${currency})`}
+              />
+            }
+            value={params.initialCapex}
+            currency={currency}
+            onChange={(v) => onChange("initialCapex", v)}
+          />
+          <FieldInput
+            label={`Capital de Trabajo Inicial (${currency})`}
+            value={params.workingCapital}
+            currency={currency}
+            onChange={(v) => onChange("workingCapital", v)}
+          />
+          <FieldInput
+            label={`Ingresos Mensuales en Régimen (${currency})`}
+            value={params.initialMonthlyRevenue}
+            currency={currency}
+            onChange={(v) => onChange("initialMonthlyRevenue", v)}
+          />
+          <FieldInput
+            label="Crecimiento Mensual Proyectado (%)"
+            value={params.monthlyGrowthPercent}
+            decimals={2}
+            max={100}
+            onChange={(v) => onChange("monthlyGrowthPercent", v)}
+            suffix="% / mes"
+          />
+          <FieldInput
+            label="Horizonte de Evaluación (meses)"
+            value={params.horizonMonths}
+            decimals={0}
+            min={3}
+            max={60}
+            onChange={(v) => onChange("horizonMonths", v)}
+            suffix="meses"
+          />
+          <label className="flex items-center justify-between gap-3 rounded-md border border-[#E5E7EB] bg-[#FAFAFA] px-3 py-2 text-xs">
+            <div className="min-w-0">
+              <span className="font-medium text-zinc-800 block">
+                Rampa Año 1 (55% → 100%)
+              </span>
+              <span className="text-[10px] text-zinc-500">
+                Tracción gradual meses 1–12
+              </span>
+            </div>
+            <input
+              type="checkbox"
+              checked={params.enableYear1Ramp === 1}
+              onChange={(e) =>
+                onChange("enableYear1Ramp", e.target.checked ? 1 : 0)
+              }
+              className="h-4 w-4 shrink-0 rounded border-zinc-300 text-[#2563EB] focus:ring-[#2563EB]"
             />
-          }
-          value={params.initialCapex}
+          </label>
+        </div>
+      </div>
+
+      {/* Block 2: Variable Costs (Product Mix + Optional Commercial Variable %) */}
+      <div className="space-y-3 rounded-lg border border-[#E5E7EB] bg-[#FAFAFA]/50 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-[#2563EB]">
+              B. Costos Variables (escalan automáticamente con las ventas)
+            </div>
+            <p className="text-[11px] text-zinc-500">
+              El costo de mercadería/insumos sale del Mix de Productos. Abajo
+              puedes sumar gastos variables comerciales opcionales.
+            </p>
+          </div>
+          <span className="rounded border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-[#2563EB]">
+            Var. Total:{" "}
+            {(
+              mixSummary.weightedVariableCostPercent + commercialVarPct
+            ).toFixed(1)}
+            % s/ ventas
+          </span>
+        </div>
+
+        {/* Dynamic Product Mix Table */}
+        <ProductMixEditor
+          items={params.productMix}
+          onChange={(nextMix) => onChange("productMix", nextMix)}
+          fixedMonthlyCosts={params.fixedMonthlyOpex}
           currency={currency}
-          onChange={(v) => onChange("initialCapex", v)}
         />
-        <FieldInput
-          label={`Capital de Trabajo Inicial (${currency})`}
-          value={params.workingCapital}
-          currency={currency}
-          onChange={(v) => onChange("workingCapital", v)}
-        />
-        <FieldInput
-          label={`Ingresos Mensuales en Régimen (${currency})`}
-          value={params.initialMonthlyRevenue}
-          currency={currency}
-          onChange={(v) => onChange("initialMonthlyRevenue", v)}
-        />
-        <FieldInput
-          label="Crecimiento Mensual Proyectado (%)"
-          value={params.monthlyGrowthPercent}
-          decimals={2}
-          max={100}
-          onChange={(v) => onChange("monthlyGrowthPercent", v)}
-          suffix="% / mes"
-        />
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 items-start pt-1">
+          <FieldInput
+            label="Gastos Variables Comerciales (% sobre ventas — opcional)"
+            value={params.commercialVariableCostPercent}
+            decimals={2}
+            min={0}
+            max={80}
+            onChange={(v) => onChange("commercialVariableCostPercent", v)}
+            suffix="% ventas"
+          />
+          <div className="rounded-md border border-[#E5E7EB] bg-white px-3 py-2 text-[11px] leading-relaxed text-zinc-500 sm:mt-5">
+            Ej.: <strong>3%</strong> POS/tarjetas, <strong>5%</strong>{" "}
+            comisiones de venta, <strong>10%</strong> delivery. Déjalo en{" "}
+            <strong>0%</strong> si no aplica.
+          </div>
+        </div>
+      </div>
+
+      {/* Block 3: Pure Fixed Monthly Operating Costs */}
+      <div className="space-y-3 rounded-lg border border-[#E5E7EB] bg-white p-4">
+        <div>
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-700">
+            C. Gastos Fijos Operativos Mensuales (no dependen del volumen de
+            ventas)
+          </div>
+          <p className="text-[11px] text-zinc-500">
+            Carga <strong>únicamente</strong> alquiler, sueldos fijos, servicios,
+            seguros, contador y marketing fijo.{" "}
+            <strong className="text-zinc-700">
+              No incluyas mercadería ni comisiones variables
+            </strong>{" "}
+            (ya se descuentan arriba en el bloque B).
+          </p>
+        </div>
+
         <FieldInput
           label={
             <FinanceTerm
               termKey="opex"
-              label={`Gastos Fijos Mensuales (${currency})`}
+              label={`Gastos Fijos Operativos Mensuales (${currency})`}
             />
           }
           value={params.fixedMonthlyOpex}
           currency={currency}
           onChange={(v) => onChange("fixedMonthlyOpex", v)}
         />
-        <FieldInput
-          label="Horizonte de Evaluación (meses)"
-          value={params.horizonMonths}
-          decimals={0}
-          min={3}
-          max={60}
-          onChange={(v) => onChange("horizonMonths", v)}
-          suffix="meses"
-        />
       </div>
 
-      {/* Year-1 Ramp Toggle */}
-      <label className="flex items-center justify-between gap-3 rounded-md border border-[#E5E7EB] bg-[#FAFAFA] px-3.5 py-2.5 text-xs">
-        <div>
-          <span className="font-medium text-zinc-800">
-            Rampa Comercial Año 1 (55% → 100%)
+      {/* Live Monthly Unit Economics / EBITDA Breakdown Card */}
+      <div className="rounded-lg border border-[#E5E7EB] bg-[#FAFAFA] p-4 space-y-2">
+        <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-2">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-700">
+            Estructura Mensual en Régimen (Vista Previa)
           </span>
-          <p className="text-[11px] text-zinc-500">
-            Simula maduración realista de ventas durante los primeros 12 meses
-            antes de alcanzar régimen pleno.
-          </p>
+          <span className="text-[10px] font-mono text-zinc-400">
+            {currency} / mes
+          </span>
         </div>
-        <input
-          type="checkbox"
-          checked={params.enableYear1Ramp === 1}
-          onChange={(e) =>
-            onChange("enableYear1Ramp", e.target.checked ? 1 : 0)
-          }
-          className="h-4 w-4 shrink-0 rounded border-zinc-300 text-[#2563EB] focus:ring-[#2563EB]"
-        />
-      </label>
 
-      {/* Optional CAPEX Loan Financing */}
+        <div className="space-y-1.5 text-xs">
+          <div className="flex items-center justify-between">
+            <span className="text-zinc-600">Ingresos Mensuales en Régimen</span>
+            <span className="font-semibold tabular-nums text-zinc-950">
+              {formatCurrency(regimeRevenue, currency)}
+            </span>
+          </div>
+          <div className="flex items-center justify-between">
+            <span className="text-zinc-500">
+              (-) Costo de Ventas / Mix (
+              {mixSummary.weightedVariableCostPercent.toFixed(1)}%)
+            </span>
+            <span className="tabular-nums text-zinc-600">
+              {formatCurrency(-cogsAmount, currency)}
+            </span>
+          </div>
+          <div className="flex items-center justify-between font-medium">
+            <span className="text-zinc-800">
+              (=) Margen Bruto ({mixSummary.weightedGrossMarginPercent.toFixed(1)}
+              %)
+            </span>
+            <span className="tabular-nums text-zinc-900">
+              {formatCurrency(grossMarginAmount, currency)}
+            </span>
+          </div>
+          {commercialVarPct > 0 && (
+            <>
+              <div className="flex items-center justify-between">
+                <span className="text-zinc-500">
+                  (-) Gastos Variables Comerciales ({commercialVarPct.toFixed(1)}
+                  %)
+                </span>
+                <span className="tabular-nums text-zinc-600">
+                  {formatCurrency(-commercialVarAmount, currency)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between font-medium">
+                <span className="text-zinc-800">
+                  (=) Margen de Contribución ({contributionPct.toFixed(1)}%)
+                </span>
+                <span className="tabular-nums text-zinc-900">
+                  {formatCurrency(contributionAmount, currency)}
+                </span>
+              </div>
+            </>
+          )}
+          <div className="flex items-center justify-between">
+            <span className="text-zinc-500">(-) Gastos Fijos Operativos</span>
+            <span className="tabular-nums text-zinc-600">
+              {formatCurrency(-fixedOpex, currency)}
+            </span>
+          </div>
+          <div className="flex items-center justify-between border-t border-[#E5E7EB] pt-2 text-xs font-semibold">
+            <span className="text-zinc-950">
+              (=) EBITDA Mensual ({ebitdaPct.toFixed(1)}%)
+            </span>
+            <span
+              className={`tabular-nums ${
+                ebitdaAmount >= 0 ? "text-[#10B981]" : "text-[#EF4444]"
+              }`}
+            >
+              {formatCurrency(ebitdaAmount, currency, { signed: true })}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Block 4: Optional CAPEX Loan Financing */}
       <div className="rounded-md border border-[#E5E7EB] bg-[#FAFAFA]/60 p-3.5 space-y-3">
         <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-          Financiamiento Bancario de CAPEX (Opcional)
+          D. Financiamiento Bancario de CAPEX (Opcional)
         </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <FieldInput
@@ -1573,14 +1737,6 @@ function OperatingBusinessFields({
           />
         </div>
       </div>
-
-      {/* Dynamic Product Mix Table */}
-      <ProductMixEditor
-        items={params.productMix}
-        onChange={(nextMix) => onChange("productMix", nextMix)}
-        fixedMonthlyCosts={params.fixedMonthlyOpex}
-        currency={currency}
-      />
     </div>
   );
 }

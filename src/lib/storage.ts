@@ -36,6 +36,7 @@ interface DbProjectRow {
   loan_grace_months?: number | null;
   fixed_monthly_costs: number | null;
   variable_margin_ratio: number | null;
+  commercial_variable_cost_percent?: number | null;
   product_mix?: InvestmentProject["productMix"] | null;
   cap_table?: InvestmentProject["capTable"] | null;
   template_params: Record<string, number | string> | null;
@@ -104,6 +105,11 @@ function mapDbToProject(row: DbProjectRow): InvestmentProject {
     variableMarginRatio:
       row.variable_margin_ratio !== null
         ? Number(row.variable_margin_ratio)
+        : undefined,
+    commercialVariableCostPercent:
+      row.commercial_variable_cost_percent !== null &&
+      row.commercial_variable_cost_percent !== undefined
+        ? Number(row.commercial_variable_cost_percent)
         : undefined,
     productMix: row.product_mix ?? undefined,
     capTable: row.cap_table ?? undefined,
@@ -213,6 +219,8 @@ export async function persistProjectUpsert(
       loan_grace_months: project.loanGraceMonths ?? null,
       fixed_monthly_costs: project.fixedMonthlyCosts ?? null,
       variable_margin_ratio: project.variableMarginRatio ?? null,
+      commercial_variable_cost_percent:
+        project.commercialVariableCostPercent ?? 0,
       product_mix: project.productMix ?? null,
       cap_table: project.capTable ?? null,
       template_params: project.templateParams,
@@ -524,6 +532,7 @@ export function encodeProjectToShareParam(project: InvestmentProject): string {
     lg: project.loanGraceMonths,
     fc: project.fixedMonthlyCosts,
     vm: project.variableMarginRatio,
+    cv: project.commercialVariableCostPercent,
     pm: project.productMix,
     ct: project.capTable,
     tp: project.templateParams,
@@ -597,6 +606,7 @@ export function decodeProjectFromShareParam(
       lg?: number;
       fc?: number;
       vm?: number;
+      cv?: number;
       pm?: InvestmentProject["productMix"];
       ct?: InvestmentProject["capTable"];
       tp?: Record<string, number | string>;
@@ -642,6 +652,7 @@ export function decodeProjectFromShareParam(
       loanGraceMonths: data.lg,
       fixedMonthlyCosts: data.fc,
       variableMarginRatio: data.vm,
+      commercialVariableCostPercent: data.cv,
       productMix: data.pm,
       capTable: data.ct,
       templateParams: data.tp ?? {},

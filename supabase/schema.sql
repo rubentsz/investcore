@@ -38,6 +38,7 @@ create table if not exists public.projects (
   loan_grace_months integer default 0,
   fixed_monthly_costs numeric(18, 2),
   variable_margin_ratio numeric(8, 6),
+  commercial_variable_cost_percent numeric(8, 4) default 0,
   product_mix jsonb,
   cap_table jsonb,
   template_params jsonb not null default '{}'::jsonb,

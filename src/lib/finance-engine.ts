@@ -1055,9 +1055,17 @@ export function calculateFourLevelBreakEven(
         ) / steadyPeriods.length
       : 0;
 
+  const commercialVarPct = Math.max(
+    0,
+    Math.min(80, project.commercialVariableCostPercent ?? 0)
+  );
   const cmRatio =
     project.productMix && project.productMix.length > 0
-      ? calculateProductMixSummary(project.productMix).weightedMarginRatio
+      ? Math.max(
+          0.01,
+          calculateProductMixSummary(project.productMix).weightedMarginRatio -
+            commercialVarPct / 100
+        )
       : project.variableMarginRatio && project.variableMarginRatio > 0
         ? project.variableMarginRatio
         : 0.65;
@@ -1085,24 +1093,34 @@ export function calculateFourLevelBreakEven(
 
   // Fixed monthly OPEX excluding debt service
   const rawFixed = project.fixedMonthlyCosts ?? 0;
+  const explicitTemplateOpex =
+    typeof project.templateParams.fixedMonthlyOpex === "number"
+      ? project.templateParams.fixedMonthlyOpex
+      : typeof project.templateParams.monthlyOpex === "number"
+        ? project.templateParams.monthlyOpex
+        : typeof project.templateParams.monthlyFixedOpex === "number"
+          ? project.templateParams.monthlyFixedOpex
+          : null;
+
   const fixedMonthlyOpex = Math.max(
     0,
-    rawFixed > monthlyDebtService
-      ? rawFixed - monthlyDebtService
-      : rawFixed > 0
-        ? rawFixed
-        : steadyPeriods.length > 0
-          ? Math.max(
-              0,
-              steadyPeriods.reduce(
-                (s, p) => s + (p.actualOutflow ?? p.plannedOutflow),
-                0
-              ) /
-                steadyPeriods.length -
-                currentMonthlySales * (1 - cmRatio) -
-                monthlyDebtService
-            )
-          : 0
+    rawFixed > 0
+      ? explicitTemplateOpex !== null &&
+        Math.abs(rawFixed - (explicitTemplateOpex + monthlyDebtService)) < 2
+        ? explicitTemplateOpex
+        : rawFixed
+      : steadyPeriods.length > 0
+        ? Math.max(
+            0,
+            steadyPeriods.reduce(
+              (s, p) => s + (p.actualOutflow ?? p.plannedOutflow),
+              0
+            ) /
+              steadyPeriods.length -
+              currentMonthlySales * (1 - cmRatio) -
+              monthlyDebtService
+          )
+        : 0
   );
 
   // Straight-line depreciation estimate (10y / 120m on CAPEX when applicable)
@@ -2283,6 +2301,16 @@ export function calculateDetailedFinancialProjection(
       ) / 100;
   }
 
+  const commercialVarRatio =
+    Math.max(
+      0,
+      Math.min(
+        80,
+        project.commercialVariableCostPercent ??
+          Number(project.templateParams.commercialVariableCostPercent ?? 0)
+      )
+    ) / 100;
+
   // Straight-line depreciation reference for operating & real estate assets (10y = 120m)
   const monthlyDepreciationRef =
     project.templateType === "operating_business" ||
@@ -2292,6 +2320,7 @@ export function calculateDetailedFinancialProjection(
       : 0;
 
   let hasVariableCosts = false;
+  let hasCommercialVariableCosts = false;
 
   const monthlyRows: FinancialStatementPeriodRow[] = ev.periods.map((p) => {
     const rawIn = p.actualInflow ?? p.plannedInflow;
@@ -2321,6 +2350,9 @@ export function calculateDetailedFinancialProjection(
         variableCosts: 0,
         grossMargin: revenue,
         grossMarginPct: revenue > EPSILON ? 100 : null,
+        commercialVariableCosts: 0,
+        contributionMargin: revenue,
+        contributionMarginPct: revenue > EPSILON ? 100 : null,
         fixedOpex: 0,
         ebitda: revenue,
         ebitdaMarginPct: revenue > EPSILON ? 100 : null,
@@ -2350,9 +2382,17 @@ export function calculateDetailedFinancialProjection(
     );
     if (estimatedVarCost > EPSILON) hasVariableCosts = true;
 
-    const fixedOpex = Math.max(0, operatingOutflow - estimatedVarCost);
+    const remainingAfterCogs = Math.max(0, operatingOutflow - estimatedVarCost);
+    const estimatedCommercialVar = Math.min(
+      remainingAfterCogs,
+      Math.max(0, rawIn * commercialVarRatio)
+    );
+    if (estimatedCommercialVar > EPSILON) hasCommercialVariableCosts = true;
+
+    const fixedOpex = Math.max(0, remainingAfterCogs - estimatedCommercialVar);
     const grossMargin = rawIn - estimatedVarCost;
-    const ebitda = grossMargin - fixedOpex;
+    const contributionMargin = grossMargin - estimatedCommercialVar;
+    const ebitda = contributionMargin - fixedOpex;
     const depreciation = monthlyDepreciationRef;
     const ebit = ebitda - depreciation;
     const netIncome = ebit - debtInterest - incomeTax;
@@ -2370,6 +2410,10 @@ export function calculateDetailedFinancialProjection(
       variableCosts: estimatedVarCost,
       grossMargin,
       grossMarginPct: rawIn > EPSILON ? (grossMargin / rawIn) * 100 : null,
+      commercialVariableCosts: estimatedCommercialVar,
+      contributionMargin,
+      contributionMarginPct:
+        rawIn > EPSILON ? (contributionMargin / rawIn) * 100 : null,
       fixedOpex,
       ebitda,
       ebitdaMarginPct: rawIn > EPSILON ? (ebitda / rawIn) * 100 : null,
@@ -2400,8 +2444,10 @@ export function calculateDetailedFinancialProjection(
     const revenue = sum((r) => r.revenue);
     const variableCosts = sum((r) => r.variableCosts);
     const grossMargin = revenue - variableCosts;
+    const commercialVariableCosts = sum((r) => r.commercialVariableCosts);
+    const contributionMargin = grossMargin - commercialVariableCosts;
     const fixedOpex = sum((r) => r.fixedOpex);
-    const ebitda = grossMargin - fixedOpex;
+    const ebitda = contributionMargin - fixedOpex;
     const depreciation = sum((r) => r.depreciation);
     const ebit = ebitda - depreciation;
     const debtInterest = sum((r) => r.debtInterest);
@@ -2426,6 +2472,10 @@ export function calculateDetailedFinancialProjection(
       variableCosts,
       grossMargin,
       grossMarginPct: revenue > EPSILON ? (grossMargin / revenue) * 100 : null,
+      commercialVariableCosts,
+      contributionMargin,
+      contributionMarginPct:
+        revenue > EPSILON ? (contributionMargin / revenue) * 100 : null,
       fixedOpex,
       ebitda,
       ebitdaMarginPct: revenue > EPSILON ? (ebitda / revenue) * 100 : null,
@@ -2481,5 +2531,6 @@ export function calculateDetailedFinancialProjection(
     totals,
     hasDebt: debtAmount > 0,
     hasVariableCosts,
+    hasCommercialVariableCosts,
   };
 }

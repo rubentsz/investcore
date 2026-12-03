@@ -66,8 +66,8 @@ export function DetailedProjectionTable({
       ? [
           {
             id: "variableCosts",
-            label: "(-) Costos Variables / Comisiones",
-            csvLabel: "(-) Costos Variables / Comisiones",
+            label: "(-) Costo de Ventas (Mix de Productos)",
+            csvLabel: "(-) Costo de Ventas (Mix de Productos)",
             section: "pnl" as const,
             kind: "currency" as const,
             isOutflow: true,
@@ -89,6 +89,38 @@ export function DetailedProjectionTable({
             section: "pnl" as const,
             kind: "percent" as const,
             getValue: (r: FinancialStatementPeriodRow) => r.grossMarginPct,
+          },
+        ]
+      : []),
+    ...(projection.hasCommercialVariableCosts
+      ? [
+          {
+            id: "commercialVariableCosts",
+            label: "(-) Gastos Variables Comerciales (POS / Comisiones)",
+            csvLabel: "(-) Gastos Variables Comerciales (POS / Comisiones)",
+            section: "pnl" as const,
+            kind: "currency" as const,
+            isOutflow: true,
+            getValue: (r: FinancialStatementPeriodRow) =>
+              -r.commercialVariableCosts,
+          },
+          {
+            id: "contributionMargin",
+            label: "Margen de Contribución Neto",
+            csvLabel: "Margen de Contribución Neto",
+            section: "pnl" as const,
+            kind: "currency" as const,
+            isSubtotal: true,
+            getValue: (r: FinancialStatementPeriodRow) => r.contributionMargin,
+          },
+          {
+            id: "contributionMarginPct",
+            label: "Margen de Contribución (%)",
+            csvLabel: "Margen de Contribución (%)",
+            section: "pnl" as const,
+            kind: "percent" as const,
+            getValue: (r: FinancialStatementPeriodRow) =>
+              r.contributionMarginPct,
           },
         ]
       : []),

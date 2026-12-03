@@ -242,9 +242,25 @@ export function exportProjectExcelWorkbook(
   ];
   const projMatrix: Array<Array<string | number>> = [
     ["Ingresos / Ventas Brutas", ...projCols.map((c) => round(c.revenue))],
-    ["(-) Costos Variables", ...projCols.map((c) => round(-c.variableCosts))],
+    ["(-) Costo de Ventas (Mix)", ...projCols.map((c) => round(-c.variableCosts))],
     ["Margen Bruto", ...projCols.map((c) => round(c.grossMargin))],
     ["Margen Bruto (%)", ...projCols.map((c) => pct(c.grossMarginPct))],
+    ...(proj.hasCommercialVariableCosts
+      ? [
+          [
+            "(-) Gastos Variables Comerciales",
+            ...projCols.map((c) => round(-c.commercialVariableCosts)),
+          ],
+          [
+            "Margen de Contribución Neto",
+            ...projCols.map((c) => round(c.contributionMargin)),
+          ],
+          [
+            "Margen de Contribución (%)",
+            ...projCols.map((c) => pct(c.contributionMarginPct)),
+          ],
+        ]
+      : []),
     ["(-) Gastos Fijos / OPEX", ...projCols.map((c) => round(-c.fixedOpex))],
     ["EBITDA", ...projCols.map((c) => round(c.ebitda))],
     ["Margen EBITDA (%)", ...projCols.map((c) => pct(c.ebitdaMarginPct))],

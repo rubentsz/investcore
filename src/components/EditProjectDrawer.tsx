@@ -39,6 +39,8 @@ export function EditProjectDrawer({
   const [fixedMonthlyCosts, setFixedMonthlyCosts] = useState(
     project.fixedMonthlyCosts ?? 0
   );
+  const [commercialVariableCostPercent, setCommercialVariableCostPercent] =
+    useState(project.commercialVariableCostPercent ?? 0);
   const [debtAmount, setDebtAmount] = useState(project.debtAmount ?? 0);
   const [loanRateAnnual, setLoanRateAnnual] = useState(
     project.loanRateAnnual ?? Number(project.templateParams.annualLoanRate ?? 7.5)
@@ -68,6 +70,10 @@ export function EditProjectDrawer({
       Math.max(0, Math.round(loanGraceMonths)),
       Math.max(0, Math.round(loanTermMonths) - 1)
     );
+    const safeCommercialVar = Math.max(
+      0,
+      Math.min(80, commercialVariableCostPercent)
+    );
     const updated: InvestmentProject = {
       ...project,
       name: cleanedName,
@@ -77,14 +83,23 @@ export function EditProjectDrawer({
       benchmarkRateAnnual,
       taxRateReference,
       applyIncomeTax,
-      fixedMonthlyCosts: fixedMonthlyCosts > 0 ? fixedMonthlyCosts : project.fixedMonthlyCosts,
+      fixedMonthlyCosts:
+        fixedMonthlyCosts > 0 ? fixedMonthlyCosts : project.fixedMonthlyCosts,
+      commercialVariableCostPercent: safeCommercialVar,
       debtAmount: debtAmount > 0 ? debtAmount : 0,
       loanRateAnnual: debtAmount > 0 ? loanRateAnnual : project.loanRateAnnual,
       loanTermMonths:
-        debtAmount > 0 ? Math.max(1, Math.round(loanTermMonths)) : project.loanTermMonths,
+        debtAmount > 0
+          ? Math.max(1, Math.round(loanTermMonths))
+          : project.loanTermMonths,
       loanGraceMonths: debtAmount > 0 ? safeGrace : 0,
       templateParams: {
         ...project.templateParams,
+        fixedMonthlyOpex:
+          fixedMonthlyCosts > 0
+            ? fixedMonthlyCosts
+            : project.templateParams.fixedMonthlyOpex,
+        commercialVariableCostPercent: safeCommercialVar,
         annualLoanRate: loanRateAnnual,
         loanTermMonths: Math.max(1, Math.round(loanTermMonths)),
         loanGraceMonths: safeGrace,
@@ -254,19 +269,42 @@ export function EditProjectDrawer({
                 Estructura Operativa y Deuda ({project.currency})
               </div>
 
-              <label className="block space-y-1">
-                <span className="text-xs font-medium text-zinc-700">
-                  Costos Fijos Mensuales ({project.currency})
-                </span>
-                <NumericInput
-                  value={fixedMonthlyCosts}
-                  currency={project.currency}
-                  min={0}
-                  onChange={setFixedMonthlyCosts}
-                  ariaLabel="Costos fijos mensuales"
-                  className="w-full rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-xs text-zinc-900 focus:border-[#2563EB] focus:outline-none"
-                />
-              </label>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label className="block space-y-1">
+                  <span className="text-xs font-medium text-zinc-700">
+                    Gastos Fijos Operativos / Mes ({project.currency})
+                  </span>
+                  <NumericInput
+                    value={fixedMonthlyCosts}
+                    currency={project.currency}
+                    min={0}
+                    onChange={setFixedMonthlyCosts}
+                    ariaLabel="Gastos fijos operativos mensuales"
+                    className="w-full rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-xs text-zinc-900 focus:border-[#2563EB] focus:outline-none"
+                  />
+                  <span className="block text-[10px] text-zinc-400">
+                    Solo alquiler, nómina fija y servicios (sin mercadería).
+                  </span>
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-xs font-medium text-zinc-700">
+                    Gastos Variables Comerciales (%)
+                  </span>
+                  <NumericInput
+                    value={commercialVariableCostPercent}
+                    decimals={2}
+                    min={0}
+                    max={80}
+                    onChange={setCommercialVariableCostPercent}
+                    ariaLabel="Gastos variables comerciales sobre ventas"
+                    className="w-full rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-xs text-zinc-900 focus:border-[#2563EB] focus:outline-none"
+                  />
+                  <span className="block text-[10px] text-zinc-400">
+                    Ej. 3% POS, 5% comisiones, 10% delivery (0% si no aplica).
+                  </span>
+                </label>
+              </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <label className="block space-y-1">

@@ -155,8 +155,9 @@ export interface OperatingBusinessParams {
   initialMonthlyRevenue: number;
   monthlyGrowthPercent: number;
   enableYear1Ramp: number; // 1 = gradual 50%..100% ramp over months 1..12
-  variableCostPercent: number;
-  fixedMonthlyOpex: number;
+  variableCostPercent: number; // Derived automatically from productMix (100 - weighted gross margin)
+  commercialVariableCostPercent: number; // Optional commercial variable expenses on sales % (POS, commissions, delivery)
+  fixedMonthlyOpex: number; // Pure fixed operating expenses (rent, payroll, utilities)
   horizonMonths: number;
   productMix: ProductMixItem[];
 }
@@ -347,6 +348,7 @@ export function buildOperatingBusinessPresetParams(
     monthlyGrowthPercent: preset.monthlyGrowthPercent,
     enableYear1Ramp: 1,
     variableCostPercent: summary.weightedVariableCostPercent,
+    commercialVariableCostPercent: 0,
     fixedMonthlyOpex: scaleFromUsd(preset.monthlyOpexUsd, currency),
     horizonMonths: 24,
     productMix: mix,
@@ -514,6 +516,7 @@ export function generateCashflowPeriods(
   loanGraceMonths?: number;
   fixedMonthlyCosts?: number;
   variableMarginRatio?: number;
+  commercialVariableCostPercent?: number;
   monthlyDebtService?: number;
   productMix?: ProductMixItem[];
 } {
@@ -893,6 +896,14 @@ export function generateCashflowPeriods(
         : getDefaultProductMix();
     const mixSummary = calculateProductMixSummary(mixItems);
     const effectiveVarCostPct = mixSummary.weightedVariableCostPercent;
+    const commercialVarPct = Math.max(
+      0,
+      Math.min(80, p.commercialVariableCostPercent || 0)
+    );
+    const netContributionRatio = Math.max(
+      0.01,
+      mixSummary.weightedMarginRatio - commercialVarPct / 100
+    );
 
     periods.push({
       id: `${idPrefix}-m0`,
@@ -915,10 +926,12 @@ export function generateCashflowPeriods(
         p.enableYear1Ramp === 1 && m <= 12 ? YEAR1_RAMP_WEIGHTS[m - 1] : 1.0;
       const growthFactor = Math.pow(1 + p.monthlyGrowthPercent / 100, m - 1);
       const revenue = p.initialMonthlyRevenue * growthFactor * rampFactor;
-      const variableCost = revenue * (effectiveVarCostPct / 100);
+      const cogsCost = revenue * (effectiveVarCostPct / 100);
+      const commercialVarCost = revenue * (commercialVarPct / 100);
       const debtRow = debtSchedule?.rows[m - 1];
       const periodDebtService = debtRow ? debtRow.payment : 0;
-      const totalOutflow = variableCost + p.fixedMonthlyOpex + periodDebtService;
+      const totalOutflow =
+        cogsCost + commercialVarCost + p.fixedMonthlyOpex + periodDebtService;
 
       periods.push({
         id: `${idPrefix}-m${m}`,
@@ -932,8 +945,8 @@ export function generateCashflowPeriods(
         status: "open",
         notes:
           rampFactor < 1
-            ? `Rampa Año 1 (${Math.round(rampFactor * 100)}%) · margen ponderado ${mixSummary.weightedGrossMarginPercent.toFixed(1)}%`
-            : `Operación Mes ${m} (margen ponderado ${mixSummary.weightedGrossMarginPercent.toFixed(1)}%)`,
+            ? `Rampa Año 1 (${Math.round(rampFactor * 100)}%) · margen bruto ${mixSummary.weightedGrossMarginPercent.toFixed(1)}%${commercialVarPct > 0 ? ` · var. com. ${commercialVarPct.toFixed(1)}%` : ""}`
+            : `Operación Mes ${m} (margen bruto ${mixSummary.weightedGrossMarginPercent.toFixed(1)}%${commercialVarPct > 0 ? ` · var. com. ${commercialVarPct.toFixed(1)}%` : ""})`,
       });
     }
 
@@ -945,11 +958,9 @@ export function generateCashflowPeriods(
       loanRateAnnual: debtAmount > 0 ? p.annualLoanRate || 9.5 : undefined,
       loanTermMonths: debtAmount > 0 ? loanTerm : undefined,
       loanGraceMonths: debtAmount > 0 ? loanGrace : undefined,
-      fixedMonthlyCosts: roundForCurrency(
-        p.fixedMonthlyOpex + (debtSchedule?.monthlyPayment ?? 0),
-        currency
-      ),
-      variableMarginRatio: mixSummary.weightedMarginRatio,
+      fixedMonthlyCosts: roundForCurrency(p.fixedMonthlyOpex, currency),
+      variableMarginRatio: netContributionRatio,
+      commercialVariableCostPercent: commercialVarPct,
       monthlyDebtService: roundForCurrency(
         debtSchedule?.monthlyPayment ?? 0,
         currency
@@ -1093,6 +1104,7 @@ export function createProjectFromTemplate(input: {
     loanGraceMonths: generated.loanGraceMonths,
     fixedMonthlyCosts: generated.fixedMonthlyCosts,
     variableMarginRatio: generated.variableMarginRatio,
+    commercialVariableCostPercent: generated.commercialVariableCostPercent,
     productMix: generated.productMix,
     templateParams,
     periods: generated.periods,

@@ -89,8 +89,9 @@ export interface InvestmentProject {
   loanRateAnnual?: number; // Tasa anual del préstamo (%) for French amortization
   loanTermMonths?: number; // Plazo del préstamo en meses (default 180)
   loanGraceMonths?: number; // Meses de gracia de capital (solo intereses)
-  fixedMonthlyCosts?: number; // Gastos fijos mensuales (for Break-even)
-  variableMarginRatio?: number; // Margen de contribución 0..1 (for Break-even)
+  fixedMonthlyCosts?: number; // Gastos fijos mensuales operativos (sin deuda ni costos variables)
+  variableMarginRatio?: number; // Margen de contribución neto 0..1 (for Break-even)
+  commercialVariableCostPercent?: number; // Gastos variables comerciales sobre ventas % (POS, comisiones, delivery)
   productMix?: ProductMixItem[]; // Operating business product mix
   capTable?: CapTableConfig; // Partner ownership & distribution waterfall
   templateParams: Record<string, number | string>;
@@ -445,6 +446,9 @@ export interface FinancialStatementPeriodRow {
   variableCosts: number;
   grossMargin: number;
   grossMarginPct: number | null;
+  commercialVariableCosts: number;
+  contributionMargin: number;
+  contributionMarginPct: number | null;
   fixedOpex: number;
   ebitda: number;
   ebitdaMarginPct: number | null;
@@ -468,4 +472,5 @@ export interface DetailedFinancialProjection {
   totals: FinancialStatementPeriodRow;
   hasDebt: boolean;
   hasVariableCosts: boolean;
+  hasCommercialVariableCosts: boolean;
 }
