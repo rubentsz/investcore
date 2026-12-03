@@ -28,6 +28,10 @@ export function buildSeedProjects(): InvestmentProject[] {
       disbursementCurve: "curva_s",
       presalePercent: 48,
       commercialExpensePercent: 4,
+      financedPercent: 0,
+      annualLoanRate: 9.5,
+      loanTermMonths: 24,
+      loanGraceMonths: 0,
     },
   });
 

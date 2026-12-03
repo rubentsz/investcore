@@ -807,15 +807,60 @@ export function evaluateProject(project: InvestmentProject): ProjectEvaluation {
       (project.templateType === "rental_property" ||
         project.templateType === "short_term_rental") &&
       Number(project.templateParams.includeExitSale ?? 1) === 1;
+    const isRealEstateDev = project.templateType === "real_estate_dev";
+    const devPropertyVal =
+      project.propertyValue && project.propertyValue > EPSILON
+        ? project.propertyValue
+        : project.debtAmount;
+    const devFinRatio = isRealEstateDev
+      ? Math.min(0.95, Math.max(0, project.debtAmount / devPropertyVal))
+      : 0;
+    const devLandCost = isRealEstateDev
+      ? Number(project.templateParams.landCost ?? 0)
+      : 0;
+    const devLandDebt = devLandCost * devFinRatio;
+    const devConstructionDebtTotal = Math.max(0, project.debtAmount - devLandDebt);
+    const devCurve = String(project.templateParams.disbursementCurve ?? "curva_s");
+    const devDrawWeights: number[] = [];
+    if (isRealEstateDev && operatingMonths > 0) {
+      let wSum = 0;
+      for (let m = 1; m <= operatingMonths; m++) {
+        const x = m / operatingMonths;
+        let w = 1;
+        if (devCurve === "acelerada") {
+          w = 1.6 - 0.9 * x;
+        } else if (devCurve !== "uniforme") {
+          const bell = Math.sin(Math.PI * ((m - 0.5) / operatingMonths));
+          w = 0.25 + bell * bell;
+        }
+        devDrawWeights.push(w);
+        wSum += w;
+      }
+      if (wSum > EPSILON) {
+        for (let i = 0; i < devDrawWeights.length; i++) {
+          devDrawWeights[i] /= wSum;
+        }
+      }
+    }
 
     const unleveredRaw = rawForecastSeries.map((cf, idx) => {
       if (idx === 0) {
-        return cf - project.debtAmount!;
+        return cf - (isRealEstateDev ? devLandDebt : project.debtAmount!);
       }
       const debtRow = activeDebtSched.rows[idx - 1];
       const payment = debtRow ? debtRow.payment : 0;
       let adjusted = cf + payment;
-      if (idx === rawForecastSeries.length - 1 && hasResidualExitDeductingDebt) {
+      if (isRealEstateDev) {
+        const drawDebt =
+          devConstructionDebtTotal * (devDrawWeights[idx - 1] ?? 0);
+        adjusted -= drawDebt;
+        if (idx === rawForecastSeries.length - 1) {
+          adjusted += activeDebtSched.remainingBalanceAtHorizon;
+        }
+      } else if (
+        idx === rawForecastSeries.length - 1 &&
+        hasResidualExitDeductingDebt
+      ) {
         // Exit sale deducted remaining debt; add it back for unlevered comparison
         adjusted += activeDebtSched.remainingBalanceAtHorizon;
       }
@@ -2332,7 +2377,14 @@ export function calculateDetailedFinancialProjection(
       !isInitial && debtSchedule ? debtSchedule.rows[p.periodIndex - 1] : undefined;
 
     const debtInterest = debtRow?.interest ?? 0;
-    const debtPrincipal = debtRow?.principal ?? 0;
+    const devDeliveryPayoff =
+      project.templateType === "real_estate_dev" &&
+      !isInitial &&
+      idx === ev.periods.length - 1 &&
+      debtSchedule
+        ? debtSchedule.remainingBalanceAtHorizon
+        : 0;
+    const debtPrincipal = (debtRow?.principal ?? 0) + devDeliveryPayoff;
     const debtService = debtInterest + debtPrincipal;
     const incomeTax = p.estimatedTax;
 

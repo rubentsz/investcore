@@ -1035,80 +1035,154 @@ function RealEstateDevFields({
   currency: CurrencyCode;
   onChange: (k: string, v: number | string) => void;
 }) {
+  const totalCost =
+    Math.max(0, params.landCost) +
+    Math.max(0, params.constructionCostPerM2) * Math.max(0, params.sellableAreaM2);
+  const finPct = Math.min(90, Math.max(0, params.financedPercent || 0));
+  const financedAmount = totalCost * (finPct / 100);
+  const equityCostShare = Math.max(0, totalCost - financedAmount);
+
   return (
-    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-      <FieldInput
-        label={`Costo de Terreno (${currency})`}
-        value={params.landCost}
-        currency={currency}
-        onChange={(v) => onChange("landCost", v)}
-      />
-      <FieldInput
-        label={`Costo de Construcción / m² (${currency})`}
-        value={params.constructionCostPerM2}
-        currency={currency}
-        onChange={(v) => onChange("constructionCostPerM2", v)}
-      />
-      <FieldInput
-        label="Superficie Vendible (m²)"
-        value={params.sellableAreaM2}
-        decimals={0}
-        min={1}
-        onChange={(v) => onChange("sellableAreaM2", v)}
-        suffix="m²"
-      />
-      <FieldInput
-        label={`Precio de Venta / m² (${currency})`}
-        value={params.salePricePerM2}
-        currency={currency}
-        onChange={(v) => onChange("salePricePerM2", v)}
-      />
-      <FieldInput
-        label="Duración de Obra (meses)"
-        value={params.durationMonths}
-        decimals={0}
-        min={3}
-        max={60}
-        onChange={(v) => onChange("durationMonths", v)}
-        suffix="meses"
-      />
-      <label className="block space-y-1">
-        <span className="text-xs font-medium text-zinc-700">
-          Curva de Desembolsos de Obra
-        </span>
-        <select
-          value={params.disbursementCurve}
-          onChange={(e) =>
-            onChange("disbursementCurve", e.target.value as DisbursementCurve)
+    <div className="space-y-5">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <FieldInput
+          label={`Costo de Terreno (${currency})`}
+          value={params.landCost}
+          currency={currency}
+          onChange={(v) => onChange("landCost", v)}
+        />
+        <FieldInput
+          label={`Costo de Construcción / m² (${currency})`}
+          value={params.constructionCostPerM2}
+          currency={currency}
+          onChange={(v) => onChange("constructionCostPerM2", v)}
+        />
+        <FieldInput
+          label="Superficie Vendible (m²)"
+          value={params.sellableAreaM2}
+          decimals={0}
+          min={1}
+          onChange={(v) => onChange("sellableAreaM2", v)}
+          suffix="m²"
+        />
+        <FieldInput
+          label={`Precio de Venta / m² (${currency})`}
+          value={params.salePricePerM2}
+          currency={currency}
+          onChange={(v) => onChange("salePricePerM2", v)}
+        />
+        <FieldInput
+          label="Duración de Obra (meses)"
+          value={params.durationMonths}
+          decimals={0}
+          min={3}
+          max={60}
+          onChange={(v) => onChange("durationMonths", v)}
+          suffix="meses"
+        />
+        <label className="block space-y-1">
+          <span className="text-xs font-medium text-zinc-700">
+            Curva de Desembolsos de Obra
+          </span>
+          <select
+            value={params.disbursementCurve}
+            onChange={(e) =>
+              onChange("disbursementCurve", e.target.value as DisbursementCurve)
+            }
+            className="w-full rounded-md border border-[#E5E7EB] bg-white px-3 py-2 text-xs text-zinc-900 focus:border-[#2563EB] focus:outline-none"
+          >
+            <option value="curva_s">Curva S (estándar obra)</option>
+            <option value="uniforme">Uniforme mensual</option>
+            <option value="acelerada">Acelerada inicial</option>
+          </select>
+        </label>
+        <FieldInput
+          label={
+            <FinanceTerm
+              termKey="tasa-absorcion"
+              label="Porcentaje de Preventa (%)"
+            />
           }
-          className="w-full rounded-md border border-[#E5E7EB] bg-white px-3 py-2 text-xs text-zinc-900 focus:border-[#2563EB] focus:outline-none"
-        >
-          <option value="curva_s">Curva S (estándar obra)</option>
-          <option value="uniforme">Uniforme mensual</option>
-          <option value="acelerada">Acelerada inicial</option>
-        </select>
-      </label>
-      <FieldInput
-        label={
-          <FinanceTerm
-            termKey="tasa-absorcion"
-            label="Porcentaje de Preventa (%)"
+          value={params.presalePercent}
+          decimals={2}
+          max={100}
+          onChange={(v) => onChange("presalePercent", v)}
+          suffix="%"
+        />
+        <FieldInput
+          label="Gastos Comerciales y Comisiones (%)"
+          value={params.commercialExpensePercent}
+          decimals={2}
+          max={50}
+          onChange={(v) => onChange("commercialExpensePercent", v)}
+          suffix="%"
+        />
+      </div>
+
+      {/* Optional Construction / Development Bank Financing */}
+      <div className="rounded-md border border-[#E5E7EB] bg-[#FAFAFA]/60 p-3.5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+              Financiamiento Bancario de Obra / Deuda (Opcional)
+            </div>
+            <p className="text-[11px] text-zinc-500">
+              Financia un porcentaje del costo total (terreno + construcción);
+              el saldo remanente se cancela al entregar las unidades.
+            </p>
+          </div>
+          {finPct > 0 && (
+            <span className="rounded border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-[#2563EB]">
+              Deuda: {formatCurrency(financedAmount, currency, { compact: true })} ·
+              Costo Propio: {formatCurrency(equityCostShare, currency, { compact: true })}
+            </span>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <FieldInput
+            label={
+              <FinanceTerm
+                termKey="ltv"
+                label="% Costo Total Financiado con Deuda (LTC)"
+              />
+            }
+            value={params.financedPercent}
+            decimals={1}
+            min={0}
+            max={90}
+            onChange={(v) => onChange("financedPercent", v)}
+            suffix="%"
           />
-        }
-        value={params.presalePercent}
-        decimals={2}
-        max={100}
-        onChange={(v) => onChange("presalePercent", v)}
-        suffix="%"
-      />
-      <FieldInput
-        label="Gastos Comerciales y Comisiones (%)"
-        value={params.commercialExpensePercent}
-        decimals={2}
-        max={50}
-        onChange={(v) => onChange("commercialExpensePercent", v)}
-        suffix="%"
-      />
+          <FieldInput
+            label="Tasa Anual del Préstamo (%)"
+            value={params.annualLoanRate}
+            decimals={2}
+            min={0}
+            max={60}
+            onChange={(v) => onChange("annualLoanRate", v)}
+            suffix="%"
+          />
+          <FieldInput
+            label="Plazo del Préstamo (meses)"
+            value={params.loanTermMonths}
+            decimals={0}
+            min={6}
+            max={180}
+            onChange={(v) => onChange("loanTermMonths", v)}
+            suffix="meses"
+          />
+          <FieldInput
+            label="Meses de Gracia de Capital (solo interés)"
+            value={params.loanGraceMonths}
+            decimals={0}
+            min={0}
+            max={60}
+            onChange={(v) => onChange("loanGraceMonths", v)}
+            suffix="meses"
+          />
+        </div>
+      </div>
     </div>
   );
 }

@@ -103,6 +103,10 @@ export interface RealEstateDevParams {
   disbursementCurve: DisbursementCurve;
   presalePercent: number;
   commercialExpensePercent: number;
+  financedPercent: number;
+  annualLoanRate: number;
+  loanTermMonths: number;
+  loanGraceMonths: number;
 }
 
 export interface RentalPropertyParams {
@@ -389,6 +393,10 @@ export function getDefaultTemplateParams(
         disbursementCurve: "curva_s",
         presalePercent: 45,
         commercialExpensePercent: 4,
+        financedPercent: 0,
+        annualLoanRate: 9.5,
+        loanTermMonths: 24,
+        loanGraceMonths: 0,
       };
 
     case "rental_property":
@@ -539,22 +547,47 @@ export function generateCashflowPeriods(
     const p = params as RealEstateDevParams;
     const months = Math.max(3, Math.min(60, Math.round(p.durationMonths)));
     const totalConstruction = p.constructionCostPerM2 * p.sellableAreaM2;
+    const totalCost = p.landCost + totalConstruction;
     const grossSales = p.salePricePerM2 * p.sellableAreaM2;
     const presaleTotal = grossSales * (p.presalePercent / 100);
     const finalSalesTotal = grossSales - presaleTotal;
     const weights = buildDisbursementWeights(months, p.disbursementCurve);
+
+    const finRatio = Math.min(90, Math.max(0, p.financedPercent || 0)) / 100;
+    const debtAmount = totalCost * finRatio;
+    const loanTerm = Math.max(3, Math.round(p.loanTermMonths || months));
+    const loanGrace = Math.max(
+      0,
+      Math.min(loanTerm - 1, Math.round(p.loanGraceMonths || 0))
+    );
+    const loanRate = Math.max(0, p.annualLoanRate ?? 9.5);
+    const debtSchedule =
+      debtAmount > 0
+        ? calculateDebtAmortization(
+            debtAmount,
+            loanRate,
+            loanTerm,
+            months,
+            loanGrace
+          )
+        : null;
+
+    const equityLand = p.landCost * (1 - finRatio);
 
     periods.push({
       id: `${idPrefix}-m0`,
       periodIndex: 0,
       label: formatPeriodLabel(startDate, 0),
       plannedInflow: 0,
-      plannedOutflow: roundForCurrency(p.landCost, currency),
+      plannedOutflow: roundForCurrency(equityLand, currency),
       actualInflow: null,
       actualOutflow: null,
       isCapex: true,
       status: "open",
-      notes: "Adquisición de terreno, proyecto ejecutivo y permisos",
+      notes:
+        debtAmount > 0
+          ? `Aporte propio de terreno (${Math.round((1 - finRatio) * 100)}% equity · ${Math.round(finRatio * 100)}% financiado)`
+          : "Adquisición de terreno, proyecto ejecutivo y permisos",
     });
 
     const presaleStart = Math.min(2, months);
@@ -564,6 +597,7 @@ export function generateCashflowPeriods(
 
     for (let m = 1; m <= months; m++) {
       const constructionDraw = totalConstruction * weights[m - 1];
+      const equityConstructionDraw = constructionDraw * (1 - finRatio);
       let inflow = 0;
 
       if (m >= presaleStart && m <= presaleEnd && presaleWindow > 0) {
@@ -574,7 +608,15 @@ export function generateCashflowPeriods(
       }
 
       const commercialCost = inflow * (p.commercialExpensePercent / 100);
-      const totalOutflow = constructionDraw + commercialCost;
+      const debtRow = debtSchedule?.rows[m - 1];
+      const periodDebtService = debtRow ? debtRow.payment : 0;
+      const debtPayoffAtDelivery =
+        m === months ? (debtSchedule?.remainingBalanceAtHorizon ?? 0) : 0;
+      const totalOutflow =
+        equityConstructionDraw +
+        commercialCost +
+        periodDebtService +
+        debtPayoffAtDelivery;
 
       periods.push({
         id: `${idPrefix}-m${m}`,
@@ -587,17 +629,23 @@ export function generateCashflowPeriods(
         isCapex: true,
         status: "open",
         notes:
-          m > months - deliveryMonths
-            ? "Entrega de unidades y cobro saldo final"
-            : m >= presaleStart && m <= presaleEnd
-              ? "Avance de obra y cuotas de preventa"
-              : "Inicio de obra y fundaciones",
+          m === months && debtPayoffAtDelivery > 0
+            ? "Entrega final, cobro saldo y cancelación de crédito de obra"
+            : m > months - deliveryMonths
+              ? "Entrega de unidades y cobro saldo final"
+              : m >= presaleStart && m <= presaleEnd
+                ? debtAmount > 0
+                  ? "Avance de obra (aporte propio), servicio de deuda y preventas"
+                  : "Avance de obra y cuotas de preventa"
+                : debtAmount > 0
+                  ? "Inicio de obra (aporte propio) y servicio de deuda"
+                  : "Inicio de obra y fundaciones",
       });
     }
 
-    // Peak equity required = deepest cumulative cash deficit across land + construction net of presales
+    // Peak equity required = deepest cumulative cash deficit across land + construction net of presales & debt
     let runningCum = 0;
-    let peakDeficit = p.landCost;
+    let peakDeficit = equityLand;
     for (const per of periods) {
       runningCum += per.plannedInflow - per.plannedOutflow;
       if (-runningCum > peakDeficit) {
@@ -605,11 +653,18 @@ export function generateCashflowPeriods(
       }
     }
 
-    const totalCost = p.landCost + totalConstruction;
     return {
       periods,
       propertyValue: roundForCurrency(totalCost, currency),
       equityInvested: roundForCurrency(peakDeficit, currency),
+      debtAmount: debtAmount > 0 ? roundForCurrency(debtAmount, currency) : undefined,
+      loanRateAnnual: debtAmount > 0 ? loanRate : undefined,
+      loanTermMonths: debtAmount > 0 ? loanTerm : undefined,
+      loanGraceMonths: debtAmount > 0 ? loanGrace : undefined,
+      monthlyDebtService:
+        debtAmount > 0
+          ? roundForCurrency(debtSchedule?.monthlyPayment ?? 0, currency)
+          : undefined,
     };
   }
 
