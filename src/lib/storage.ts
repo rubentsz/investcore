@@ -383,11 +383,12 @@ export function exportProjectComparisonCsv(
 
   const headers = [
     "Periodo",
-    `Ingresos Plan (${targetCurrency})`,
-    `Ingresos Reales (${targetCurrency})`,
+    `${hasDebt ? "Ingresos Op. Plan" : "Ingresos Plan"} (${targetCurrency})`,
+    `${hasDebt ? "Ingresos Op. Reales" : "Ingresos Reales"} (${targetCurrency})`,
+    ...(hasDebt ? [`Ingreso Prestamo (${targetCurrency})`] : []),
     `Egresos Plan (${targetCurrency})`,
     `Egresos Reales (${targetCurrency})`,
-    ...(hasDebt ? [`Prestamo / Escrow (${targetCurrency})`] : []),
+    ...(hasDebt ? [`Cubierto Prestamo / Escrow (${targetCurrency})`] : []),
     `Flujo Neto Plan (${targetCurrency})`,
     `Flujo Neto Real (${targetCurrency})`,
     ...(hasDebt ? [`Caja Disponible (${targetCurrency})`] : []),
@@ -403,11 +404,10 @@ export function exportProjectComparisonCsv(
     escapeCsv(p.label),
     conv(p.plannedInflow),
     conv(p.actualInflow),
+    ...(hasDebt ? [conv(p.loanDisbursement)] : []),
     conv(p.totalPlannedOutflow),
     conv(p.totalActualOutflow),
-    ...(hasDebt
-      ? [conv(p.periodIndex === 0 ? p.loanDisbursement : p.escrowCapexUsed)]
-      : []),
+    ...(hasDebt ? [conv(p.loanFundedOutflow)] : []),
     conv(p.plannedNet),
     conv(p.actualNet),
     ...(hasDebt ? [conv(p.availableCashBalance)] : []),
