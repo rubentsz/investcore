@@ -1664,3 +1664,406 @@ export function reprojectOpenPeriodsForEdit(
     monthlyDebtService: roundForCurrency(monthlyDebtService, project.currency),
   };
 }
+
+/**
+ * Reconstructs a complete, type-safe AnyTemplateParams object for any existing project
+ * (including legacy/DB-loaded projects or projects edited across other tabs) so the
+ * Edit Project drawer can expose 100% of the initial model variables without losing state.
+ */
+export function hydrateTemplateParamsForEdit(
+  project: InvestmentProject
+): AnyTemplateParams {
+  const defaults = getDefaultTemplateParams(
+    project.templateType,
+    project.currency
+  );
+  const raw = project.templateParams ?? {};
+  const merged: Record<string, unknown> = { ...defaults };
+
+  for (const [k, v] of Object.entries(raw)) {
+    if (v !== undefined && v !== null) {
+      merged[k] = v;
+    }
+  }
+
+  const operatingMonths = Math.max(3, project.periods.length - 1);
+
+  if (project.templateType === "real_estate_dev") {
+    const p = merged as unknown as RealEstateDevParams;
+    const isBarter = p.landPaymentMode === "barter_m2";
+    const upfrontLand = isBarter
+      ? Math.max(0, Number(p.landBarterUpfrontCost ?? 0))
+      : Math.max(0, Number(p.landCost ?? 0));
+    const totalCost =
+      upfrontLand +
+      Math.max(0, Number(p.constructionCostPerM2 ?? 0)) *
+        Math.max(0, Number(p.sellableAreaM2 ?? 0));
+    const storedDebt = project.debtAmount ?? 0;
+    const derivedFinPct =
+      totalCost > 0 && storedDebt >= 0
+        ? Math.round(Math.min(100, (storedDebt / totalCost) * 100) * 100) / 100
+        : Number(p.financedPercent ?? 0);
+    const syncedFinPct =
+      project.debtAmount !== undefined &&
+      Math.abs(totalCost * (Number(p.financedPercent ?? 0) / 100) - storedDebt) >
+        Math.max(5, totalCost * 0.002)
+        ? derivedFinPct
+        : Number(p.financedPercent ?? 0);
+
+    return {
+      ...p,
+      durationMonths:
+        Number(raw.durationMonths ?? operatingMonths) || operatingMonths,
+      financedPercent: syncedFinPct,
+      annualLoanRate:
+        project.loanRateAnnual ?? Number(p.annualLoanRate ?? 9.5),
+      loanTermMonths:
+        project.loanTermMonths ?? Number(p.loanTermMonths ?? 24),
+      loanGraceMonths:
+        project.loanGraceMonths ?? Number(p.loanGraceMonths ?? 0),
+    };
+  }
+
+  if (project.templateType === "rental_property") {
+    const p = merged as unknown as RentalPropertyParams;
+    const totalCost =
+      Math.max(0, Number(p.acquisitionPrice ?? 0)) +
+      Math.max(0, Number(p.closingAndRenovation ?? 0));
+    const storedDebt = project.debtAmount ?? 0;
+    const derivedFinPct =
+      totalCost > 0 && storedDebt >= 0
+        ? Math.round(Math.min(100, (storedDebt / totalCost) * 100) * 100) / 100
+        : Number(p.financedPercent ?? 0);
+    const syncedFinPct =
+      project.debtAmount !== undefined &&
+      Math.abs(totalCost * (Number(p.financedPercent ?? 0) / 100) - storedDebt) >
+        Math.max(5, totalCost * 0.002)
+        ? derivedFinPct
+        : Number(p.financedPercent ?? 0);
+
+    return {
+      ...p,
+      monthlyOpex:
+        project.fixedMonthlyCosts ?? Number(p.monthlyOpex ?? 0),
+      adjustFixedCostsForInflation:
+        project.adjustFixedCostsForInflation !== undefined
+          ? project.adjustFixedCostsForInflation
+            ? 1
+            : 0
+          : Number(p.adjustFixedCostsForInflation ?? 1),
+      horizonMonths:
+        Number(raw.horizonMonths ?? operatingMonths) || operatingMonths,
+      financedPercent: syncedFinPct,
+      annualLoanRate:
+        project.loanRateAnnual ?? Number(p.annualLoanRate ?? 7.5),
+      loanTermMonths:
+        project.loanTermMonths ?? Number(p.loanTermMonths ?? 180),
+      loanGraceMonths:
+        project.loanGraceMonths ?? Number(p.loanGraceMonths ?? 0),
+    };
+  }
+
+  if (project.templateType === "short_term_rental") {
+    const p = merged as unknown as ShortTermRentalParams;
+    const totalCost =
+      Math.max(0, Number(p.acquisitionPrice ?? 0)) +
+      Math.max(0, Number(p.closingAndFurnishing ?? 0));
+    const storedDebt = project.debtAmount ?? 0;
+    const derivedFinPct =
+      totalCost > 0 && storedDebt >= 0
+        ? Math.round(Math.min(100, (storedDebt / totalCost) * 100) * 100) / 100
+        : Number(p.financedPercent ?? 0);
+    const syncedFinPct =
+      project.debtAmount !== undefined &&
+      Math.abs(totalCost * (Number(p.financedPercent ?? 0) / 100) - storedDebt) >
+        Math.max(5, totalCost * 0.002)
+        ? derivedFinPct
+        : Number(p.financedPercent ?? 0);
+
+    return {
+      ...p,
+      monthlyFixedOpex:
+        project.fixedMonthlyCosts ?? Number(p.monthlyFixedOpex ?? 0),
+      adjustFixedCostsForInflation:
+        project.adjustFixedCostsForInflation !== undefined
+          ? project.adjustFixedCostsForInflation
+            ? 1
+            : 0
+          : Number(p.adjustFixedCostsForInflation ?? 1),
+      horizonMonths:
+        Number(raw.horizonMonths ?? operatingMonths) || operatingMonths,
+      financedPercent: syncedFinPct,
+      annualLoanRate:
+        project.loanRateAnnual ?? Number(p.annualLoanRate ?? 8.0),
+      loanTermMonths:
+        project.loanTermMonths ?? Number(p.loanTermMonths ?? 180),
+      loanGraceMonths:
+        project.loanGraceMonths ?? Number(p.loanGraceMonths ?? 0),
+    };
+  }
+
+  if (project.templateType === "fix_and_flip") {
+    const p = merged as unknown as FixAndFlipParams;
+    const upfront =
+      Math.max(0, Number(p.purchasePrice ?? 0)) *
+      (1 + Math.max(0, Number(p.closingCostsPercent ?? 0)) / 100);
+    const totalReno =
+      Math.max(0, Number(p.renovationBudget ?? 0)) *
+      (1 + Math.max(0, Number(p.contingencyPercent ?? 0)) / 100);
+    const totalCost = upfront + totalReno;
+    const storedDebt = project.debtAmount ?? 0;
+    const derivedFinPct =
+      totalCost > 0 && storedDebt >= 0
+        ? Math.round(Math.min(100, (storedDebt / totalCost) * 100) * 100) / 100
+        : Number(p.bridgeLoanPercent ?? 0);
+    const syncedFinPct =
+      project.debtAmount !== undefined &&
+      Math.abs(
+        totalCost * (Number(p.bridgeLoanPercent ?? 0) / 100) - storedDebt
+      ) > Math.max(5, totalCost * 0.002)
+        ? derivedFinPct
+        : Number(p.bridgeLoanPercent ?? 0);
+
+    return {
+      ...p,
+      holdingMonths:
+        Number(raw.holdingMonths ?? operatingMonths) || operatingMonths,
+      bridgeLoanPercent: syncedFinPct,
+      bridgeLoanAnnualRate:
+        project.loanRateAnnual ?? Number(p.bridgeLoanAnnualRate ?? 12),
+    };
+  }
+
+  if (project.templateType === "operating_business") {
+    const p = merged as unknown as OperatingBusinessParams;
+    const liveMix =
+      project.productMix && project.productMix.length > 0
+        ? project.productMix
+        : Array.isArray(p.productMix) && p.productMix.length > 0
+          ? p.productMix
+          : getDefaultProductMix();
+    const totalInitial =
+      Math.max(0, Number(p.initialCapex ?? 0)) +
+      Math.max(0, Number(p.workingCapital ?? 0));
+    const storedDebt = project.debtAmount ?? 0;
+    const derivedFinPct =
+      totalInitial > 0 && storedDebt >= 0
+        ? Math.round(Math.min(100, (storedDebt / totalInitial) * 100) * 100) /
+          100
+        : Number(p.financedCapexPercent ?? 0);
+    const syncedFinPct =
+      project.debtAmount !== undefined &&
+      Math.abs(
+        totalInitial * (Number(p.financedCapexPercent ?? 0) / 100) - storedDebt
+      ) > Math.max(5, totalInitial * 0.002)
+        ? derivedFinPct
+        : Number(p.financedCapexPercent ?? 0);
+
+    return {
+      ...p,
+      productMix: liveMix.map((item) => ({ ...item })),
+      fixedMonthlyOpex:
+        project.fixedMonthlyCosts ?? Number(p.fixedMonthlyOpex ?? 0),
+      adjustFixedCostsForInflation:
+        project.adjustFixedCostsForInflation !== undefined
+          ? project.adjustFixedCostsForInflation
+            ? 1
+            : 0
+          : Number(p.adjustFixedCostsForInflation ?? 1),
+      commercialVariableCostPercent:
+        project.commercialVariableCostPercent ??
+        Number(p.commercialVariableCostPercent ?? 0),
+      horizonMonths:
+        Number(raw.horizonMonths ?? operatingMonths) || operatingMonths,
+      financedCapexPercent: syncedFinPct,
+      annualLoanRate:
+        project.loanRateAnnual ?? Number(p.annualLoanRate ?? 9.5),
+      loanTermMonths:
+        project.loanTermMonths ?? Number(p.loanTermMonths ?? 60),
+      loanGraceMonths:
+        project.loanGraceMonths ?? Number(p.loanGraceMonths ?? 0),
+    };
+  }
+
+  // financial_investment
+  const p = merged as unknown as FinancialInvestmentParams;
+  return {
+    ...p,
+    expectedInflationPercent:
+      project.inflationRateAnnual ?? Number(p.expectedInflationPercent ?? 2.8),
+    horizonMonths:
+      Number(raw.horizonMonths ?? operatingMonths) || operatingMonths,
+  };
+}
+
+function normalizeMixForRebuild(items: ProductMixItem[]): ProductMixItem[] {
+  const clean =
+    items.length > 0
+      ? items.map((item) => ({
+          ...item,
+          salesSharePercent: Math.max(0, item.salesSharePercent),
+          grossMarginPercent: Math.min(
+            100,
+            Math.max(0, item.grossMarginPercent)
+          ),
+        }))
+      : getDefaultProductMix();
+  const sum = clean.reduce((s, it) => s + it.salesSharePercent, 0);
+  if (sum <= 0.001) {
+    const equal = Math.round((100 / clean.length) * 10) / 10;
+    return clean.map((it, idx) => ({
+      ...it,
+      salesSharePercent:
+        idx === clean.length - 1
+          ? Math.round((100 - equal * (clean.length - 1)) * 10) / 10
+          : equal,
+    }));
+  }
+  if (Math.abs(sum - 100) <= 0.05) return clean;
+  let running = 0;
+  return clean.map((it, idx) => {
+    if (idx === clean.length - 1) {
+      return {
+        ...it,
+        salesSharePercent: Math.max(0, Math.round((100 - running) * 10) / 10),
+      };
+    }
+    const scaled = Math.round(((it.salesSharePercent / sum) * 100) * 10) / 10;
+    running += scaled;
+    return { ...it, salesSharePercent: scaled };
+  });
+}
+
+/**
+ * Rebuilds a full InvestmentProject from edited initial variables across all 6 templates
+ * using generateCashflowPeriods as the single source of truth, optionally preserving
+ * closed periods and recorded actuals while keeping capTable and metadata intact.
+ */
+export function rebuildProjectFromEditedParams(
+  project: InvestmentProject,
+  next: {
+    name: string;
+    description: string;
+    country: CountryCode;
+    currency: CurrencyCode;
+    startDate: string;
+    discountRateAnnual: number;
+    inflationRateAnnual: number;
+    benchmarkRateAnnual: number;
+    taxRateReference: number;
+    applyIncomeTax: boolean;
+    params: AnyTemplateParams;
+    reprojectPeriods: boolean;
+    preserveClosedAndActuals: boolean;
+    timestamp?: string;
+  }
+): InvestmentProject {
+  const countryCfg = COUNTRIES[next.country];
+  let finalParams: AnyTemplateParams = next.params;
+
+  if (project.templateType === "operating_business") {
+    const op = next.params as OperatingBusinessParams;
+    const normalizedMix = normalizeMixForRebuild(op.productMix);
+    const mixSummary = calculateProductMixSummary(normalizedMix);
+    finalParams = {
+      ...op,
+      productMix: normalizedMix,
+      variableCostPercent: mixSummary.weightedVariableCostPercent,
+    };
+  } else if (project.templateType === "financial_investment") {
+    const fin = next.params as FinancialInvestmentParams;
+    finalParams = {
+      ...fin,
+      expectedInflationPercent: next.inflationRateAnnual,
+    };
+  }
+
+  const generated = generateCashflowPeriods(
+    project.templateType,
+    finalParams,
+    next.currency,
+    next.startDate,
+    project.id,
+    next.inflationRateAnnual
+  );
+
+  let nextPeriods: CashflowPeriod[];
+  if (next.reprojectPeriods) {
+    const oldByIndex = new Map<number, CashflowPeriod>();
+    for (const p of project.periods) {
+      oldByIndex.set(p.periodIndex, p);
+    }
+
+    nextPeriods = generated.periods.map((genP) => {
+      const oldP = oldByIndex.get(genP.periodIndex);
+      if (!oldP) return genP;
+
+      if (!next.preserveClosedAndActuals) {
+        return {
+          ...genP,
+          id: oldP.id,
+        };
+      }
+
+      const isClosed = oldP.status === "closed";
+      return {
+        ...genP,
+        id: oldP.id,
+        status: oldP.status,
+        actualInflow: oldP.actualInflow,
+        actualOutflow: oldP.actualOutflow,
+        notes: isClosed && oldP.notes ? oldP.notes : genP.notes,
+      };
+    });
+  } else {
+    nextPeriods =
+      next.startDate !== project.startDate
+        ? project.periods.map((p) => ({
+            ...p,
+            label: formatPeriodLabel(next.startDate, p.periodIndex),
+          }))
+        : project.periods;
+  }
+
+  const storedParams: Record<string, number | string> = {};
+  for (const [k, v] of Object.entries(finalParams)) {
+    if (typeof v === "number" || typeof v === "string") {
+      storedParams[k] = v;
+    }
+  }
+  if (generated.monthlyDebtService !== undefined) {
+    storedParams.monthlyDebtService = generated.monthlyDebtService;
+  }
+
+  return {
+    ...project,
+    name: next.name.trim() || project.name,
+    description: next.description.trim(),
+    country: next.country,
+    currency: next.currency,
+    startDate: next.startDate,
+    discountRateAnnual: next.discountRateAnnual,
+    inflationRateAnnual: next.inflationRateAnnual,
+    benchmarkRateAnnual: next.benchmarkRateAnnual,
+    taxRateReference: next.taxRateReference,
+    vatRateReference:
+      next.country !== project.country
+        ? countryCfg.vatRate
+        : project.vatRateReference,
+    applyIncomeTax: next.applyIncomeTax,
+    equityInvested: generated.equityInvested,
+    propertyValue: generated.propertyValue,
+    debtAmount: generated.debtAmount,
+    loanRateAnnual: generated.loanRateAnnual,
+    loanTermMonths: generated.loanTermMonths,
+    loanGraceMonths: generated.loanGraceMonths,
+    fixedMonthlyCosts: generated.fixedMonthlyCosts,
+    adjustFixedCostsForInflation: generated.adjustFixedCostsForInflation,
+    variableMarginRatio: generated.variableMarginRatio,
+    commercialVariableCostPercent: generated.commercialVariableCostPercent,
+    productMix: generated.productMix ?? project.productMix,
+    templateParams: storedParams,
+    periods: nextPeriods,
+    updatedAt: next.timestamp ?? new Date().toISOString(),
+  };
+}

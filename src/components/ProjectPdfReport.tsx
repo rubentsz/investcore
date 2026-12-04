@@ -166,7 +166,7 @@ function buildAssumptionsSummary(
       {
         label: "Modalidad de Pago",
         value:
-          tp.payoutMode === "monthly_coupon"
+          tp.payoutMode === "monthly_interest"
             ? "Cupón Mensual"
             : "Interés Compuesto al Vencimiento",
       }
